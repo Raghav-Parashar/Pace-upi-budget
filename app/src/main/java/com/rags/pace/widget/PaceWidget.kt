@@ -12,63 +12,103 @@ import androidx.glance.LocalContext
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import com.rags.pace.core.Snapshot
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
+import com.rags.pace.data.WidgetState
 import com.rags.pace.ui.MainActivity
 
-/** Home-screen widget: safe to spend today, plus what is left for the month. */
+/**
+ * Home-screen widget. Normally shows what is safe to spend today; during an outing
+ * it switches to the outing's spend against its cap. Tapping opens the add sheet.
+ */
 class PaceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = Repo.get(context).currentSnapshot()
+        val state = Repo.get(context).widgetState()
         provideContent {
-            GlanceTheme { WidgetContent(snapshot) }
+            GlanceTheme { WidgetContent(state) }
         }
     }
 }
 
 @Composable
-private fun WidgetContent(s: Snapshot) {
+private fun WidgetContent(state: WidgetState) {
     val context = LocalContext.current
+    val s = state.snapshot
     val openAdd = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         .putExtra(MainActivity.EXTRA_ADD, true)
-    val over = s.safeTodayPaise < 0
+
+    val outing = state.outing
+    val label: String
+    val amount: String
+    val footer: String
+    val over: Boolean
+    val progress: Float
+    if (outing != null) {
+        val left = outing.capPaise - state.outingSpentPaise
+        over = left < 0
+        label = if (over) "${outing.name}: over by" else "${outing.name}: left"
+        amount = rupees(if (over) -left else left)
+        footer = "${rupees(state.outingSpentPaise)} of ${rupees(outing.capPaise)}"
+        progress = if (outing.capPaise > 0) state.outingSpentPaise.toFloat() / outing.capPaise else 1f
+    } else {
+        over = s.safeTodayPaise < 0
+        label = if (over) "Over today by" else "Safe today"
+        amount = rupees(if (over) -s.safeTodayPaise else s.safeTodayPaise)
+        footer = "${rupees(s.monthLeftPaise)} left · ${s.daysLeft}d"
+        progress = if (s.todayAllowancePaise > 0) s.spentTodayPaise.toFloat() / s.todayAllowancePaise else 1f
+    }
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(GlanceTheme.colors.widgetBackground)
-            .cornerRadius(20.dp)
-            .padding(12.dp)
+            .cornerRadius(24.dp)
+            .padding(14.dp)
             .clickable(actionStartActivity(openAdd)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (over) "Over today by" else "Safe today",
+            text = label,
             style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+            maxLines = 1,
         )
         Text(
-            text = rupees(if (over) -s.safeTodayPaise else s.safeTodayPaise),
+            text = amount,
             style = TextStyle(
                 color = if (over) GlanceTheme.colors.error else GlanceTheme.colors.onSurface,
-                fontSize = 26.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
             ),
+            maxLines = 1,
         )
+        Spacer(GlanceModifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = progress.coerceIn(0f, 1f),
+            modifier = GlanceModifier.fillMaxWidth().height(6.dp),
+            color = if (over) GlanceTheme.colors.error else GlanceTheme.colors.primary,
+            backgroundColor = GlanceTheme.colors.surfaceVariant,
+        )
+        Spacer(GlanceModifier.height(4.dp))
         Text(
-            text = "${rupees(s.monthLeftPaise)} left · ${s.daysLeft}d",
+            text = footer,
             style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+            maxLines = 1,
         )
     }
 }

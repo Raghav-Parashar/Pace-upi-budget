@@ -43,6 +43,10 @@
         </service>
 
         <receiver
+            android:name=".ui.ActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.PaceWidgetReceiver"
             android:exported="true">
             <intent-filter>

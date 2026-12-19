@@ -15,6 +15,7 @@ class BudgetEngineTest {
     @Test
     fun freshMonthSpreadsDailyMoneyEvenly() {
         val s = BudgetEngine.snapshot(config, emptyList(), dec(1))
+        assertEquals(31, s.totalDays)
         assertEquals(31, s.daysLeft)
         assertEquals(280_000L / 31, s.todayAllowancePaise)
         assertEquals(s.todayAllowancePaise, s.safeTodayPaise)
@@ -31,10 +32,11 @@ class BudgetEngineTest {
     }
 
     @Test
-    fun underspendingRollsForward() {
-        val day2 = BudgetEngine.snapshot(config, emptyList(), dec(2))
-        assertEquals(280_000L / 30, day2.todayAllowancePaise)
-        assertTrue(day2.todayAllowancePaise > 280_000L / 31)
+    fun underspendingRollsForwardAndIsBanked() {
+        val day10 = BudgetEngine.snapshot(config, emptyList(), dec(10))
+        assertEquals(280_000L / 22, day10.todayAllowancePaise)
+        assertTrue(day10.todayAllowancePaise > 280_000L / 31)
+        assertEquals(280_000L * 10 / 31, day10.bankedPaise)
     }
 
     @Test
@@ -44,6 +46,7 @@ class BudgetEngineTest {
         assertEquals(0L, s.outingLeftPaise)
         assertEquals(70_000L, s.bufferLeftPaise)
         assertEquals(280_000L / 26, s.todayAllowancePaise)
+        assertNull(s.runOutDate) // an outing paid from its own bucket is not a pace problem
     }
 
     @Test
@@ -53,7 +56,26 @@ class BudgetEngineTest {
         val s = BudgetEngine.snapshot(config, spends, dec(6))
         assertEquals(-100_000L, s.outingLeftPaise)
         assertEquals(-30_000L, s.bufferLeftPaise)
-        assertEquals((280_000L - 30_000) / 26, s.todayAllowancePaise)
+        assertEquals(250_000L, s.dailyPoolPaise)
+        assertEquals(250_000L / 26, s.todayAllowancePaise)
+    }
+
+    @Test
+    fun topUpGrowsTheBufferAndAbsorbsAnOverrun() {
+        val spends = listOf(Spend(dec(5), 250_000, Bucket.OUTING))
+        val s = BudgetEngine.snapshot(config, spends, dec(6), listOf(Credit(dec(5), 100_000)))
+        assertEquals(600_000L, s.budgetPaise)
+        assertEquals(70_000L, s.bufferLeftPaise)
+        assertEquals(280_000L, s.dailyPoolPaise)
+    }
+
+    @Test
+    fun fixedCostsHaveTheirOwnBucket() {
+        val c = config.copy(fixedPaise = 30_000) // buffer shrinks to 400
+        assertEquals(40_000L, c.bufferPaise)
+        val s = BudgetEngine.snapshot(c, listOf(Spend(dec(2), 29_900, Bucket.FIXED)), dec(3))
+        assertEquals(100L, s.fixedLeftPaise)
+        assertEquals(280_000L, s.dailyPoolPaise)
     }
 
     @Test
@@ -66,16 +88,41 @@ class BudgetEngineTest {
     }
 
     @Test
-    fun runOutDateAppearsWhenPaceIsTooFast() {
-        // 1500 spent by day 3 = 500 a day; 3500 left lasts 7 more days.
-        val spends = listOf(Spend(dec(3), 150_000, Bucket.OUTING))
+    fun runOutDateAppearsWhenDailyPaceIsTooFast() {
+        // 300 a day for 3 days; 1900 of Daily money left lasts 6 more days.
+        val spends = (1..3).map { Spend(dec(it), 30_000, Bucket.DAILY) }
         val s = BudgetEngine.snapshot(config, spends, dec(3))
-        assertEquals(dec(10), s.runOutDate)
+        assertEquals(dec(9), s.runOutDate)
+        assertTrue(s.bankedPaise < 0)
+    }
+
+    @Test
+    fun impactPreviewsASpendBeforeItHappens() {
+        val i = BudgetEngine.impact(config, emptyList(), dec(1), emptyList(), 43_300, Bucket.OUTING)
+        assertEquals(106_700L, i.bucketLeftAfterPaise)
+        assertEquals(4.79, i.daysOfPace, 0.01)
+        assertEquals(280_000L / 31, i.after.safeTodayPaise) // daily number untouched
+    }
+
+    @Test
+    fun streakCountsDaysWithinShareBackFromToday() {
+        val spends = listOf(Spend(dec(2), 50_000, Bucket.DAILY))
+        assertEquals(2, BudgetEngine.streak(config, spends, dec(4)))
+        assertEquals(1, BudgetEngine.streak(config, spends, dec(1)))
+    }
+
+    @Test
+    fun dailyTotalsIncludeEmptyDays() {
+        val spends = listOf(Spend(dec(3), 100, Bucket.DAILY), Spend(dec(3), 200, Bucket.OUTING))
+        val totals = BudgetEngine.dailyTotals(spends, dec(4), 3)
+        assertEquals(listOf(0L, 300L, 0L), totals.map { it.paise })
+        assertEquals(dec(2), totals.first().date)
     }
 
     @Test
     fun rupeesFormatting() {
         assertEquals("₹433", rupees(43_350))
+        assertEquals("₹1,400", rupees(140_000))
         assertEquals("-₹12", rupees(-1_200))
     }
 }

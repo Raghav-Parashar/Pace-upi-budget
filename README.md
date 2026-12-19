@@ -3,26 +3,41 @@
 An Android app that paces a fixed monthly allowance. It answers one question:
 how much can I spend today?
 
-## What it does now (phase 1)
+## Why it is built this way
 
-- Monthly budget split into three buckets: Daily, Outing and Buffer.
-- "Safe to spend today": daily money spread over the days left. Underspending
-  rolls forward; overspending lowers the coming days.
-- An outing overrun eats the Buffer first, then the Daily money.
-- Add a spend from the app, the home-screen widget or a quick-settings tile.
-- Automatic capture from notifications of Google Pay, Messages (bank SMS),
-  Gmail (bank email alerts) and the bank app. Duplicates are merged.
-- A notification after each payment: amount, left today, left for the month.
-- A capture log showing what each notification was parsed as, for tuning.
+- A daily number is easier to act on than a monthly one, so the app leads with
+  "safe to spend today".
+- Showing only "what is left" can invite spending it. Pace shows what unspent
+  money turns into: a higher number tomorrow and a banked amount ahead of pace.
+- Overspending happens during outings, so an outing gets its own cap, set before
+  leaving, and a live notification while it runs.
+- Every spend is previewed before it is saved: what it leaves for today, what it
+  does to the bucket, and how many days of normal spending it equals.
+- A shared bill counts only your share. The rest is tracked as money owed to you.
 
-All data stays on the phone. There is no server and no account.
+## Features
+
+- Buckets: Daily, Outing, Fixed (optional) and Buffer. An overrun in Outing or
+  Fixed eats the Buffer first, then the Daily money.
+- Safe to spend today, with rollover in both directions.
+- Outing mode with a cap, live progress and an end-of-outing summary.
+- Bill splitting without accounts: equal shares, a ready-made request message with
+  a UPI link, and automatic settling when a matching amount arrives.
+- Top-ups go to the Buffer so extra money does not quietly raise the daily number.
+- Automatic capture from notifications of Google Pay, Messages (bank SMS), Gmail
+  (bank email alerts) and the bank app. Duplicates are merged. Personal messages
+  are never stored.
+- Notifications after each payment with one-tap bucket fixes, plus a morning brief.
+- Home-screen widget and a quick-settings tile for one-tap entry.
+- Insights: 14-day chart, where the money went, biggest payees, past outings.
+- CSV export. All data stays on the phone. No server, no account.
 
 ## Install
 
 1. Open the repository's Releases page and download `pace.apk` from "Latest build".
 2. Install it (allow installs from your browser when asked).
-3. In Pace, open Setup and tap "Open notification access". If Android says the
-   setting is restricted: App info for Pace, three-dot menu, "Allow restricted
+3. In Pace, open the settings icon and tap "Notification access". If Android says
+   the setting is restricted: App info for Pace, three-dot menu, "Allow restricted
    settings", then turn notification access on.
 4. Add the Pace widget to the home screen, and the "Add spend" tile to quick settings.
 
@@ -36,9 +51,5 @@ Locally: `./gradlew testDebugUnitTest assembleDebug` (JDK 17).
 - `core/` budget maths and notification text parsing, plain Kotlin with unit tests
 - `data/` Room database, settings, repository
 - `capture/` notification listener and quick-settings tile
-- `ui/` Compose screens and notifications
+- `ui/` Compose screens, sheets, charts and notifications
 - `widget/` Glance home-screen widget
-
-## Next
-
-Outing mode with a cap, bill splitting with UPI request links, scan-and-pay.
