@@ -111,6 +111,9 @@ interface PaceDao {
     @Update
     suspend fun updateSplit(s: Split)
 
+    @Query("SELECT * FROM Split WHERE txnId = :txnId")
+    suspend fun splitsFor(txnId: Long): List<Split>
+
     @Query("DELETE FROM Split WHERE txnId = :txnId")
     suspend fun deleteSplitsFor(txnId: Long)
 

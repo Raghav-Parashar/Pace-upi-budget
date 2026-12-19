@@ -7,12 +7,15 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -23,11 +26,14 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.Config
 import com.rags.pace.core.Snapshot
+import com.rags.pace.core.UpiLink
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Outing
 import com.rags.pace.data.Prefs
@@ -143,6 +149,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     var startOuting by remember { mutableStateOf(false) }
     var topUp by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<String?>(null) }
+    var payLink by remember { mutableStateOf<UpiLink?>(null) }
     val isTab = dest == Dest.TODAY || dest == Dest.ACTIVITY || dest == Dest.INSIGHTS
     val listening = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
@@ -206,11 +213,24 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
         },
         floatingActionButton = {
             if (isTab) {
-                ExtendedFloatingActionButton(
-                    onClick = { addRequest.value = true },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Add spend") },
-                )
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            scanUpiCode(
+                                context = context,
+                                onLink = { payLink = it },
+                                onProblem = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+                            )
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) { Text("Scan and pay") }
+                    ExtendedFloatingActionButton(
+                        onClick = { addRequest.value = true },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        text = { Text("Add spend") },
+                    )
+                }
             }
         },
     ) { padding ->
@@ -246,6 +266,9 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     if (addRequest.value) {
         AddSheet(ui = ui, repo = repo, onDone = { addRequest.value = false })
     }
+    payLink?.let { link ->
+        PaySheet(link, ui, repo) { payLink = null }
+    }
     val detail = detailId?.let { ui.txn(it) }
     if (detail != null) {
         TxnSheet(detail, ui, repo) { detailId = null }
@@ -274,6 +297,10 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
 
 fun toPaise(text: String): Long? =
     text.trim().toBigDecimalOrNull()?.movePointRight(2)?.toLong()?.takeIf { it > 0 }
+
+/** Rupees for an editable field: "433" or "216.50". */
+fun plainRupees(paise: Long): String =
+    if (paise % 100 == 0L) (paise / 100).toString() else String.format(Locale.US, "%.2f", paise / 100.0)
 
 fun shareText(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

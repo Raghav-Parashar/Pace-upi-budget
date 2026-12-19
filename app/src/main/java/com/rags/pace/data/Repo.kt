@@ -118,17 +118,29 @@ class Repo private constructor(private val app: Context) {
      * Logs a spend entered by hand. [people] are the friends the bill is split with;
      * the bill is divided equally and only the user's share counts against the budget.
      */
-    fun addSpend(paise: Long, bucket: Bucket, note: String, people: List<String>) = scope.launch {
+    fun addSpend(
+        paise: Long,
+        bucket: Bucket,
+        note: String,
+        people: List<String>,
+        payee: String = "",
+        payeeKey: String = "",
+        source: String = "manual",
+        ref: String? = null,
+    ) = scope.launch {
         val outing = dao.activeOuting()
         val txn = Txn(
             amountPaise = paise,
             sharePaise = paise,
             bucket = bucket.name,
+            payee = payee,
             note = note,
             timeMillis = System.currentTimeMillis(),
-            source = "manual",
+            source = source,
+            ref = ref,
             outingId = outing?.id?.takeIf { bucket == Bucket.OUTING },
         )
+        if (payeeKey.isNotBlank()) dao.rememberPayee(PayeeBucket(payeeKey.lowercase(), bucket.name))
         val saved = txn.copy(id = dao.insertTxn(txn))
         val result = if (people.isEmpty()) saved else applySplit(saved, people)
         afterChange(result)
@@ -152,6 +164,30 @@ class Repo private constructor(private val app: Context) {
         val mine = txn.copy(sharePaise = txn.amountPaise - each * people.size)
         dao.updateTxn(mine)
         return mine
+    }
+
+    /** The bucket last used for this payee, if it has been paid before. */
+    suspend fun rememberedBucket(payeeKey: String): Bucket? =
+        dao.bucketFor(payeeKey.lowercase())?.let { Bucket.of(it) }
+
+    /** Changes the amount or note of an entry. The amount of a split bill is fixed until the split is removed. */
+    fun edit(txn: Txn, paise: Long, note: String) = scope.launch {
+        val hasSplit = dao.splitsFor(txn.id).isNotEmpty()
+        dao.updateTxn(
+            if (hasSplit) txn.copy(note = note)
+            else txn.copy(amountPaise = paise, sharePaise = paise, note = note)
+        )
+        afterChange(null)
+    }
+
+    /** Sets one friend's share to an exact amount; the user's own share absorbs the difference. */
+    fun setSplitAmount(split: Split, paise: Long) = scope.launch {
+        val txn = dao.txnById(split.txnId) ?: return@launch
+        val others = dao.splitsFor(txn.id).filter { it.id != split.id }.sumOf { it.paise }
+        if (paise <= 0 || paise + others > txn.amountPaise) return@launch
+        dao.updateSplit(split.copy(paise = paise))
+        dao.updateTxn(txn.copy(sharePaise = txn.amountPaise - others - paise))
+        afterChange(null)
     }
 
     fun setSettled(split: Split, settled: Boolean) = scope.launch {

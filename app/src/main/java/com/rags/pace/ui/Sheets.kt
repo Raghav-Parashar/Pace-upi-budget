@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
+import com.rags.pace.data.Split
 import com.rags.pace.data.Txn
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,7 +26,7 @@ import java.util.Locale
 private val quickNotes = listOf("Food", "Chai", "Auto", "Snacks", "Groceries", "Recharge")
 
 /** Names typed by the user, padded with "Friend 1", "Friend 2" up to [count]. */
-private fun people(names: String, count: Int): List<String> {
+fun people(names: String, count: Int): List<String> {
     val typed = names.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     return (0 until count).map { typed.getOrNull(it) ?: "Friend ${it + 1}" }
 }
@@ -45,7 +46,7 @@ fun BucketChips(selected: Bucket, showFixed: Boolean, onSelect: (Bucket) -> Unit
 }
 
 @Composable
-private fun SplitStepper(count: Int, onChange: (Int) -> Unit) {
+fun SplitStepper(count: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Split with", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         OutlinedButton(onClick = { onChange((count - 1).coerceAtLeast(0)) }, enabled = count > 0) { Text("−") }
@@ -98,50 +99,7 @@ fun AddSheet(ui: Ui, repo: Repo, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
 
-            if (paise != null) {
-                val impact = repo.impactOf(ui.config, ui.txns, mine, bucket)
-                val after = impact.after
-                val bad = impact.bucketLeftAfterPaise < 0 || (bucket == Bucket.DAILY && after.safeTodayPaise < 0)
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("If you spend this", style = MaterialTheme.typography.labelLarge)
-                        val headline = when {
-                            bucket == Bucket.DAILY && after.safeTodayPaise >= 0 ->
-                                "${rupees(after.safeTodayPaise)} still safe today"
-                            bucket == Bucket.DAILY ->
-                                "${rupees(-after.safeTodayPaise)} over today. Tomorrow onward: ${rupees(after.tomorrowAllowancePaise)} a day"
-                            impact.bucketLeftAfterPaise >= 0 ->
-                                "${bucket.label} bucket drops to ${rupees(impact.bucketLeftAfterPaise)}"
-                            else ->
-                                "${bucket.label} bucket goes ${rupees(-impact.bucketLeftAfterPaise)} over, taken from Buffer then Daily"
-                        }
-                        Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        ui.active?.takeIf { bucket == Bucket.OUTING }?.let { o ->
-                            val total = ui.outingSpent(o) + mine
-                            Text(
-                                "${o.name}: ${rupees(total)} of the ${rupees(o.capPaise)} cap",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        if (impact.daysOfPace >= 1.0) {
-                            Text(
-                                "Equal to ${String.format(Locale.US, "%.1f", impact.daysOfPace)} days of normal daily spending",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        if (friends > 0) {
-                            Text(
-                                "Your share ${rupees(mine)}. Each friend owes ${rupees(each)}.",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                }
-            }
+            if (paise != null) ImpactCard(ui, repo, mine, each, friends, bucket)
 
             BucketChips(bucket, showFixed = ui.config.fixedPaise > 0) { bucket = it }
 
@@ -182,7 +140,53 @@ fun AddSheet(ui: Ui, repo: Repo, onDone: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** Details of one entry: move bucket, split, settle shares, delete. */
+/** What a spend would do to the budget, shown before it is saved or paid. */
+@Composable
+fun ImpactCard(ui: Ui, repo: Repo, mine: Long, each: Long, friends: Int, bucket: Bucket) {
+    val impact = repo.impactOf(ui.config, ui.txns, mine, bucket)
+    val after = impact.after
+    val bad = impact.bucketLeftAfterPaise < 0 || (bucket == Bucket.DAILY && after.safeTodayPaise < 0)
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("If you spend this", style = MaterialTheme.typography.labelLarge)
+            val headline = when {
+                bucket == Bucket.DAILY && after.safeTodayPaise >= 0 ->
+                    "${rupees(after.safeTodayPaise)} still safe today"
+                bucket == Bucket.DAILY ->
+                    "${rupees(-after.safeTodayPaise)} over today. Tomorrow onward: ${rupees(after.tomorrowAllowancePaise)} a day"
+                impact.bucketLeftAfterPaise >= 0 ->
+                    "${bucket.label} bucket drops to ${rupees(impact.bucketLeftAfterPaise)}"
+                else ->
+                    "${bucket.label} bucket goes ${rupees(-impact.bucketLeftAfterPaise)} over, taken from Buffer then Daily"
+            }
+            Text(headline, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            ui.active?.takeIf { bucket == Bucket.OUTING }?.let { o ->
+                Text(
+                    "${o.name}: ${rupees(ui.outingSpent(o) + mine)} of the ${rupees(o.capPaise)} cap",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (impact.daysOfPace >= 1.0) {
+                Text(
+                    "Equal to ${String.format(Locale.US, "%.1f", impact.daysOfPace)} days of normal daily spending",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (friends > 0) {
+                Text(
+                    "Your share ${rupees(mine)}. Each friend owes ${rupees(each)}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+/** Details of one entry: edit, move bucket, split, settle shares, delete. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
@@ -192,6 +196,11 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
     var friends by remember(txn.id) { mutableIntStateOf(0) }
     var names by remember(txn.id) { mutableStateOf("") }
     val time = remember { SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()) }
+    var editAmount by remember(txn.id, txn.amountPaise) { mutableStateOf(plainRupees(txn.amountPaise)) }
+    var editNote by remember(txn.id, txn.note) { mutableStateOf(txn.note) }
+    var editingSplit by remember(txn.id) { mutableStateOf<Split?>(null) }
+    val newPaise = toPaise(editAmount)
+    val changed = newPaise != null && (newPaise != txn.amountPaise || editNote.trim() != txn.note)
 
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -216,6 +225,36 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = editAmount,
+                    onValueChange = { editAmount = it },
+                    enabled = splits.isEmpty(),
+                    label = { Text("Amount") },
+                    prefix = { Text("₹") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = editNote,
+                    onValueChange = { editNote = it },
+                    label = { Text("What for") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.4f),
+                )
+            }
+            if (splits.isNotEmpty()) {
+                Text(
+                    "Remove the split to change the amount.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (changed) {
+                FilledTonalButton(onClick = { newPaise?.let { repo.edit(txn, it, editNote.trim()) } }) { Text("Save changes") }
             }
 
             if (!topUp) {
@@ -264,6 +303,7 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                                 )
                             }
                             if (!paid) {
+                                TextButton(onClick = { editingSplit = split }) { Text("Edit") }
                                 TextButton(onClick = {
                                     shareText(context, reminderText(ui.profile, split.person, split.paise, txn.label))
                                 }) { Text("Remind") }
@@ -282,6 +322,45 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
             ) { Text("Delete this entry") }
         }
     }
+    editingSplit?.let { split ->
+        val others = splits.filter { it.id != split.id }.sumOf { it.paise }
+        SplitAmountDialog(
+            split = split,
+            maxPaise = txn.amountPaise - others,
+            onDismiss = { editingSplit = null },
+            onSave = { repo.setSplitAmount(split, it); editingSplit = null },
+        )
+    }
+}
+
+/** Changes one friend's share to an exact amount, for bills that are not split equally. */
+@Composable
+private fun SplitAmountDialog(split: Split, maxPaise: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+    var amount by remember { mutableStateOf(plainRupees(split.paise)) }
+    val paise = toPaise(amount)
+    val valid = paise != null && paise <= maxPaise
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${split.person}'s share") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("Amount") },
+                    prefix = { Text("₹") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                Text(
+                    "At most ${rupees(maxPaise)}. Your own share takes up the difference.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = valid, onClick = { paise?.let(onSave) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Sets a cap before leaving, so the limit is decided with a clear head. */

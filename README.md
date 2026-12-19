@@ -21,8 +21,10 @@ how much can I spend today?
   Fixed eats the Buffer first, then the Daily money.
 - Safe to spend today, with rollover in both directions.
 - Outing mode with a cap, live progress and an end-of-outing summary.
-- Bill splitting without accounts: equal shares, a ready-made request message with
-  a UPI link, and automatic settling when a matching amount arrives.
+- Scan and pay: scan a UPI code in Pace, see the effect on the budget, then pay
+  with Google Pay. The spend is logged from the result.
+- Bill splitting without accounts: equal or exact shares, a ready-made request
+  message with a UPI link, and automatic settling when a matching amount arrives.
 - Top-ups go to the Buffer so extra money does not quietly raise the daily number.
 - Automatic capture from notifications of Google Pay, Messages (bank SMS), Gmail
   (bank email alerts) and the bank app. Duplicates are merged. Personal messages
@@ -40,6 +42,8 @@ how much can I spend today?
    the setting is restricted: App info for Pace, three-dot menu, "Allow restricted
    settings", then turn notification access on.
 4. Add the Pace widget to the home screen, and the "Add spend" tile to quick settings.
+
+See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Build
 

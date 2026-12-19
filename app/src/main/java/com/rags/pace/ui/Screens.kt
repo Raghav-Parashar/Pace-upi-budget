@@ -26,7 +26,7 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
-private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp)
+private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 176.dp)
 
 @Composable
 fun TodayScreen(
