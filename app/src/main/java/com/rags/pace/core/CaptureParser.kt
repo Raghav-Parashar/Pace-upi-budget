@@ -1,0 +1,56 @@
+package com.rags.pace.core
+
+import java.math.BigDecimal
+
+data class ParsedPayment(
+    val paise: Long,
+    val isDebit: Boolean,
+    val payee: String?,
+    val ref: String?,
+)
+
+/**
+ * Pulls a payment out of the text of a bank SMS, bank email subject or UPI app
+ * notification. Deliberately generic: the exact formats used by DCB Bank and
+ * Google Pay get tuned from the in-app capture log once real samples exist.
+ */
+object CaptureParser {
+
+    private val amount = Regex("""(?i)(?<![A-Za-z])(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    private val credit = Regex("""(?i)\b(credited|received|paid you|sent you|refund(?:ed)?)\b""")
+    private val debit = Regex("""(?i)\b(debited|you paid|paid|sent|spent|withdrawn|payment of)\b""")
+    private val notAPayment = Regex("""(?i)\b(otp|one time password|requested|request from|will be debited|is due|due on)\b""")
+    private val payee = Regex("""(?i)\b(?:to|at)\s+([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)""")
+    private val ref = Regex("""(?i)(?:upi\s*ref(?:erence)?(?:\s*no)?|ref(?:erence)?(?:\s*(?:no|id))?|rrn|utr)\.?[:\s-]*([0-9]{9,14})""")
+    private val bankWords = Regex("""(?i)\b(debited|credited|upi|a/c|acct|account|txn|transaction)\b""")
+
+    fun parse(text: String): ParsedPayment? {
+        if (notAPayment.containsMatchIn(text)) return null
+        val amountMatch = amount.find(text) ?: return null
+        val paise = try {
+            BigDecimal(amountMatch.groupValues[1].replace(",", "")).movePointRight(2).toLong()
+        } catch (e: NumberFormatException) {
+            return null
+        }
+        if (paise <= 0) return null
+
+        val creditAt = credit.find(text)?.range?.first
+        val debitAt = debit.find(text)?.range?.first
+        val isDebit = when {
+            debitAt == null && creditAt == null -> return null
+            debitAt == null -> false
+            creditAt == null -> true
+            else -> debitAt < creditAt
+        }
+        return ParsedPayment(
+            paise = paise,
+            isDebit = isDebit,
+            payee = payee.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() },
+            ref = ref.find(text)?.groupValues?.get(1),
+        )
+    }
+
+    /** True when text has an amount and banking vocabulary, even if parse() gave up. */
+    fun looksLikeBanking(text: String): Boolean =
+        amount.containsMatchIn(text) && bankWords.containsMatchIn(text)
+}

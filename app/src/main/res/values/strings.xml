@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Pace</string>
+    <string name="listener_label">Pace payment capture</string>
+    <string name="tile_label">Add spend</string>
+    <string name="widget_description">Safe to spend today</string>
+</resources>
