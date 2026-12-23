@@ -25,9 +25,20 @@ import com.rags.pace.core.Upi
 import com.rags.pace.core.UpiLink
 import com.rags.pace.core.UpiStatus
 import com.rags.pace.core.rupees
+import com.rags.pace.data.Prefs
 import com.rags.pace.data.Repo
 
-private const val GOOGLE_PAY = "com.google.android.apps.nbu.paisa.user"
+/** UPI apps that Scan and pay can hand a payment to. A null package lets Android ask each time. */
+data class PayApp(val id: String, val name: String, val pkg: String?)
+
+val PayApps = listOf(
+    PayApp("gpay", "Google Pay", "com.google.android.apps.nbu.paisa.user"),
+    PayApp("phonepe", "PhonePe", "com.phonepe.app"),
+    PayApp("paytm", "Paytm", "net.one97.paytm"),
+    PayApp("any", "Ask each time", null),
+)
+
+fun payAppOf(id: String): PayApp = PayApps.firstOrNull { it.id == id } ?: PayApps.first()
 
 /** Opens Google's code scanner. It needs no camera permission of Pace's own. */
 fun scanUpiCode(context: Context, onLink: (UpiLink) -> Unit, onProblem: (String) -> Unit) {
@@ -51,6 +62,9 @@ fun scanUpiCode(context: Context, onLink: (UpiLink) -> Unit, onProblem: (String)
 @Composable
 fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
     val context = LocalContext.current
+    val payAppId by Prefs.get(context).payApp.collectAsState()
+    val app = payAppOf(payAppId)
+    val appName = if (app.pkg == null) "a UPI app" else app.name
     var amount by remember { mutableStateOf(link.amountPaise?.let { plainRupees(it) } ?: "") }
     var bucket by remember { mutableStateOf(if (ui.active != null) Bucket.OUTING else Bucket.DAILY) }
     var friends by remember { mutableIntStateOf(0) }
@@ -97,7 +111,7 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
         val target = paise ?: return
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(link.payUri(target)))
         try {
-            launcher.launch(Intent(view).setPackage(GOOGLE_PAY))
+            launcher.launch(if (app.pkg != null) Intent(view).setPackage(app.pkg) else view)
         } catch (e: ActivityNotFoundException) {
             try {
                 launcher.launch(view)
@@ -150,17 +164,21 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                FriendChips(ui, names) { picked, count ->
+                    names = picked
+                    if (count > friends) friends = count
+                }
             }
 
             if (paise != null && !link.canCarryAmount && link.amountPaise == null) {
                 Text(
-                    "This code is locked by the shop, so Google Pay will ask for the amount again. Enter ${rupees(paise)} there.",
+                    "This code is locked by the shop, so the UPI app will ask for the amount again. Enter ${rupees(paise)} there.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Button(enabled = paise != null, onClick = { pay() }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (paise != null) "Pay ${rupees(paise)} with Google Pay" else "Pay with Google Pay")
+                Text(if (paise != null) "Pay ${rupees(paise)} with $appName" else "Pay with $appName")
             }
         }
     }
@@ -169,7 +187,7 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { askOutcome = false },
             title = { Text("Did the payment go through?") },
-            text = { Text("Google Pay did not report a result. Pace logs the spend only if you confirm it.") },
+            text = { Text("The UPI app did not report a result. Pace logs the spend only if you confirm it.") },
             confirmButton = { TextButton(onClick = { askOutcome = false; log(null) }) { Text("Yes, log it") } },
             dismissButton = { TextButton(onClick = { askOutcome = false }) { Text("No") } },
         )

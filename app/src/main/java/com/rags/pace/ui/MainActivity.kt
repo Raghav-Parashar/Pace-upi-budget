@@ -160,6 +160,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val planned by prefs.planned.collectAsState()
     val limits by prefs.limits.collectAsState()
     val baseline by prefs.baseline.collectAsState()
+    val onboarded by prefs.onboarded.collectAsState()
     val look = lookOf(lookId)
 
     val today = LocalDate.now()
@@ -215,6 +216,13 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     PaceTheme(look) {
         // Surface sets the default text colour for everything that is not inside a card.
         Surface(Modifier.fillMaxSize(), color = look.bg, contentColor = look.label) {
+        if (!onboarded) {
+            WelcomeScreen { chosen ->
+                prefs.save(chosen, profile)
+                prefs.setOnboarded()
+                repo.configChanged()
+            }
+        } else
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
                 when (dest) {

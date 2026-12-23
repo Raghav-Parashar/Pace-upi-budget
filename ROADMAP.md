@@ -57,24 +57,31 @@ statement" and bank statements.
   category, payee and period. Answered on the phone.
 - The home-screen widget wears the selected look.
 
-## v6 Together
+## v6 Friends and first run (shipped)
 
-Needs a small server, so it comes after everything local is solid.
+- Running total per friend across all unpaid shares, one reminder for the total,
+  and "Paid" settles everything from that friend.
+- Friends from earlier splits appear as chips, so names are tapped, not typed.
+- First-run setup: three questions build the budget on a fresh install.
+- Scan and pay works with Google Pay, PhonePe, Paytm, or asks each time.
+- Capture also reads PhonePe, Paytm and BHIM notifications.
 
-- Shared pot for a trip: everyone adds bills, Pace works out who owes whom.
-- Friends settle from a link without installing anything.
-- Encrypted backup and restore across phones.
+## Next, in the order I would build them
 
-## v7 For other students
-
-- Three-question first-run setup that builds the budget.
-- Other UPI apps and more banks.
+- Capture tuned to DCB Bank's and Google Pay's real messages. Needs the capture
+  log from a week of use.
+- PDF statement import from Google Pay's "Get statement" and from bank statements.
 - Hindi and Telugu.
-- Release on Google Play.
+
+## Needs a decision from the owner first
+
+- Shared trip pots that friends can add to, settle-by-link pages, and backup
+  across phones all need a small server and an account to run it.
+- Release on Google Play needs a developer account and a private signing key in
+  place of the debug key in this repository.
 
 ## Known gaps today
 
 - Nothing has been confirmed on a real device yet: capture, scan and pay, and the
   layout all need a first run.
-- Splits are per bill; there are no running balances per friend.
 - Looks change colour only. Icons and fonts are the same in every look.

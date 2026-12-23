@@ -36,6 +36,7 @@ class NotifListener : NotificationListenerService() {
 
     private fun kindOf(pkg: String): String? = when {
         pkg == "com.google.android.apps.nbu.paisa.user" -> "upi_app"
+        pkg == "com.phonepe.app" || pkg == "net.one97.paytm" || pkg == "in.org.npci.upiapp" -> "upi_app"
         pkg == "com.google.android.apps.messaging" -> "sms"
         pkg == "com.google.android.gm" -> "email"
         pkg.contains("dcb", ignoreCase = true) -> "bank_app"

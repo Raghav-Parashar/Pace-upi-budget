@@ -110,6 +110,29 @@ class Prefs private constructor(context: Context) {
         limitState.value = updated
     }
 
+    private val payAppState = MutableStateFlow(sp.getString("payApp", "gpay").orEmpty())
+    // Anyone who already had Pace before first-run setup existed skips it.
+    private val onboardedState = MutableStateFlow(
+        sp.getBoolean("onboarded", false) || runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.firstInstallTime != info.lastUpdateTime
+        }.getOrDefault(true)
+    )
+
+    /** Id of the UPI app that Scan and pay hands payments to. */
+    val payApp: StateFlow<String> = payAppState
+    val onboarded: StateFlow<Boolean> = onboardedState
+
+    fun setPayApp(id: String) {
+        sp.edit().putString("payApp", id).apply()
+        payAppState.value = id
+    }
+
+    fun setOnboarded() {
+        sp.edit().putBoolean("onboarded", true).apply()
+        onboardedState.value = true
+    }
+
     fun outingPromptTime(): Long = sp.getLong("outingPrompt", 0L)
 
     fun setOutingPromptTime(time: Long) = sp.edit().putLong("outingPrompt", time).apply()
@@ -329,6 +352,14 @@ class Repo private constructor(private val app: Context) {
         dao.updateSplit(split.copy(paise = paise))
         dao.updateTxn(txn.copy(sharePaise = txn.amountPaise - others - paise))
         afterChange(null)
+    }
+
+    /** Marks every unpaid share of one friend as paid back. */
+    fun settleAll(person: String) = scope.launch {
+        val now = System.currentTimeMillis()
+        dao.allSplits()
+            .filter { it.settledMillis == null && it.person.trim().equals(person.trim(), ignoreCase = true) }
+            .forEach { dao.updateSplit(it.copy(settledMillis = now)) }
     }
 
     fun setSettled(split: Split, settled: Boolean) = scope.launch {

@@ -126,6 +126,10 @@ fun AddSheet(ui: Ui, repo: Repo, onDone: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                FriendChips(ui, names) { picked, count ->
+                    names = picked
+                    if (count > friends) friends = count
+                }
             }
 
             Button(
@@ -296,6 +300,10 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        FriendChips(ui, names) { picked, count ->
+                            names = picked
+                            if (count > friends) friends = count
+                        }
                         val each = txn.amountPaise / (friends + 1)
                         Text(
                             "Your share becomes ${rupees(txn.amountPaise - each * friends)}. Each friend owes ${rupees(each)}.",

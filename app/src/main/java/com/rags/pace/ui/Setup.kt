@@ -33,6 +33,7 @@ import com.rags.pace.core.Config
 import com.rags.pace.core.GPayImport
 import com.rags.pace.core.UpdateInfo
 import com.rags.pace.core.rupees
+import com.rags.pace.data.Prefs
 import com.rags.pace.data.Profile
 import com.rags.pace.data.RawCapture
 import com.rags.pace.data.Repo
@@ -240,6 +241,8 @@ fun SettingsScreen(
             )
         }
 
+        item { PayAppSettings() }
+
         item {
             GroupHeader("Google Pay history")
             Group {
@@ -281,6 +284,39 @@ fun SettingsScreen(
             title = { Text("Google Pay import") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { importMessage = null }) { Text("OK") } },
+        )
+    }
+}
+
+/** Which UPI app Scan and pay hands the payment to. */
+@Composable
+private fun PayAppSettings() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs.get(context) }
+    val current by prefs.payApp.collectAsState()
+    var choosing by remember { mutableStateOf(false) }
+    GroupHeader("Scan and pay")
+    Group {
+        NavRow(title = "Pay with", value = payAppOf(current).name) { choosing = true }
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text("Pay with") },
+            text = {
+                Column {
+                    PayApps.forEach { app ->
+                        TextButton(onClick = { prefs.setPayApp(app.id); choosing = false }) {
+                            Text(
+                                app.name,
+                                fontSize = 17.sp,
+                                fontWeight = if (app.id == current) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
         )
     }
 }

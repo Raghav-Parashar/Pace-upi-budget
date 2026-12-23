@@ -346,28 +346,7 @@ fun ActivityScreen(ui: Ui, repo: Repo, onTxn: (Txn) -> Unit) {
         }
 
         if (ui.openSplits.isNotEmpty() && query.isBlank() && filter == null) {
-            item(key = "owed") {
-                GroupHeader("Owed to you · ${rupees(ui.owedPaise)}")
-                Group {
-                    ui.openSplits.forEachIndexed { index, split ->
-                        if (index > 0) RowDivider()
-                        val what = ui.txn(split.txnId)?.label ?: "a shared bill"
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${split.person} · ${rupees(split.paise)}", fontSize = 17.sp)
-                                Text(what, fontSize = 13.sp, color = look.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            TextButton(onClick = {
-                                shareText(context, reminderText(ui.profile, split.person, split.paise, what))
-                            }) { Text("Remind") }
-                            TextButton(onClick = { repo.setSettled(split, true) }) { Text("Paid", fontWeight = FontWeight.SemiBold) }
-                        }
-                    }
-                }
-            }
+            item(key = "owed") { FriendsGroup(ui, repo) }
         }
 
         if (byDay.isEmpty()) {
