@@ -80,7 +80,7 @@ object Notifier {
         )
 
     /** After every logged payment: what it cost, what is left, and one-tap bucket fixes. */
-    fun paymentLogged(context: Context, txn: Txn, state: WidgetState) {
+    fun paymentLogged(context: Context, txn: Txn, state: WidgetState, extra: String? = null) {
         if (!allowed(context)) return
         channel(context, PAYMENTS, "Payments", NotificationManager.IMPORTANCE_DEFAULT)
         val s = state.snapshot
@@ -96,6 +96,7 @@ object Notifier {
                 else -> add("${rupees(-s.safeTodayPaise)} over today. ${rupees(s.tomorrowAllowancePaise)} a day from tomorrow")
             }
             add("${rupees(s.monthLeftPaise)} left for ${s.daysLeft} days")
+            if (extra != null) add(extra)
             s.runOutDate?.let { add("At this pace daily money runs out on ${it.short()}") }
         }
 
@@ -163,7 +164,7 @@ object Notifier {
     }
 
     /** One line each morning: today's share and where the month stands. */
-    fun brief(context: Context, s: Snapshot) {
+    fun brief(context: Context, s: Snapshot, extra: String? = null) {
         if (!allowed(context)) return
         channel(context, BRIEF, "Morning brief", NotificationManager.IMPORTANCE_LOW)
         val pace = when {
@@ -174,6 +175,11 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_pace)
             .setContentTitle("Today: ${rupees(s.todayAllowancePaise)}")
             .setContentText("$pace · ${rupees(s.monthLeftPaise)} left for ${s.daysLeft} days")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    listOfNotNull("$pace · ${rupees(s.monthLeftPaise)} left for ${s.daysLeft} days", extra).joinToString("\n")
+                )
+            )
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .build()
@@ -204,7 +210,8 @@ class ActionReceiver : BroadcastReceiver() {
 /** Posts the morning brief and refreshes the widget for the new day. */
 class BriefWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Notifier.brief(applicationContext, Repo.get(applicationContext).currentSnapshot())
+        val repo = Repo.get(applicationContext)
+        Notifier.brief(applicationContext, repo.currentSnapshot(), repo.plannedDueSoon())
         runCatching { PaceWidget().updateAll(applicationContext) }
         return Result.success()
     }

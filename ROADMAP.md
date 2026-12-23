@@ -36,14 +36,16 @@ Needs the capture log from a week of use.
 - Duplicate merging by bank reference across sources.
 - Capture health: when each source last reported a payment.
 
-## v4 Plans and reviews
+## v4 Plans and reviews (shipped)
 
-- Planned costs with dates (recharge on the 28th), reserved before the daily number.
-- Weekly check: enter the bank balance, Pace lists the gap to find missed payments.
-- Month-end review with a suggested split for next month from actual spending.
-- Category budgets: an optional monthly limit per category with a warning at 80%.
-- Import the PDF statement from Google Pay's "Get statement" and bank statements.
-- Database migrations and a backup file, so no update ever loses data.
+- Planned costs with dates, set aside in the Fixed bucket, with a reminder the day before.
+- Balance check: type the bank balance, Pace reports any gap and can log it.
+- Last-cycle review with a suggested split based on actual spending.
+- Category limits with a warning in the payment notification from 80%.
+- Backup to a file and restore from it.
+
+Still open from this theme: importing the PDF statement from Google Pay's "Get
+statement" and bank statements.
 
 ## v5 Intelligence on the phone
 

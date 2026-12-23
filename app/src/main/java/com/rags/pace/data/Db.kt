@@ -144,6 +144,27 @@ interface PaceDao {
     @Query("DELETE FROM RawCapture")
     suspend fun clearCaptures()
 
+    @Query("SELECT * FROM Split")
+    suspend fun allSplits(): List<Split>
+
+    @Query("SELECT * FROM Outing")
+    suspend fun allOutings(): List<Outing>
+
+    @Query("SELECT * FROM PayeeBucket")
+    suspend fun allPayees(): List<PayeeBucket>
+
+    @Query("DELETE FROM Txn")
+    suspend fun clearTxns()
+
+    @Query("DELETE FROM Split")
+    suspend fun clearSplits()
+
+    @Query("DELETE FROM Outing")
+    suspend fun clearOutings()
+
+    @Query("DELETE FROM PayeeBucket")
+    suspend fun clearPayees()
+
     @Query("SELECT bucket FROM PayeeBucket WHERE payee = :payee")
     suspend fun bucketFor(payee: String): String?
 

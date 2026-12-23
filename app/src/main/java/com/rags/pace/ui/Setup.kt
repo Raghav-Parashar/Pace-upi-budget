@@ -113,6 +113,7 @@ fun SettingsScreen(
     look: Look,
     listening: Boolean,
     update: UpdateInfo?,
+    baseline: Pair<Long, Long>?,
     onUpdate: (UpdateInfo?) -> Unit,
     onLook: (String) -> Unit,
     onSave: (Config, Profile) -> Unit,
@@ -125,7 +126,6 @@ fun SettingsScreen(
     var budget by remember { mutableStateOf((config.budgetPaise / 100).toString()) }
     var daily by remember { mutableStateOf((config.dailyPaise / 100).toString()) }
     var outing by remember { mutableStateOf((config.outingPaise / 100).toString()) }
-    var fixed by remember { mutableStateOf(if (config.fixedPaise > 0) (config.fixedPaise / 100).toString() else "") }
     var startDay by remember { mutableStateOf(config.cycleStartDay.toString()) }
     var upiId by remember { mutableStateOf(ui.profile.upiId) }
     var upiName by remember { mutableStateOf(ui.profile.name) }
@@ -134,7 +134,7 @@ fun SettingsScreen(
     val b = toPaise(budget)
     val d = paiseOrZero(daily)
     val o = paiseOrZero(outing)
-    val f = paiseOrZero(fixed)
+    val f: Long? = ui.planned.sumOf { it.paise }
     val day = startDay.trim().toIntOrNull()
     val draft = if (b != null && d != null && o != null && f != null && day != null) Config(b, d, o, f, day) else null
     val valid = draft != null && draft.valid
@@ -186,13 +186,12 @@ fun SettingsScreen(
         item { Field("Total for the month", budget) { budget = it } }
         item { Field("Daily living", daily) { daily = it } }
         item { Field("Outings", outing) { outing = it } }
-        item { Field("Fixed costs: recharge, subscriptions (optional)", fixed) { fixed = it } }
         item {
             Text(
                 when {
                     draft == null -> "Enter amounts in whole rupees."
                     !draft.valid && draft.cycleStartDay !in 1..28 -> "The start day must be between 1 and 28."
-                    !draft.valid -> "Daily, Outings and Fixed add up to more than the total."
+                    !draft.valid -> "Daily, Outings and planned costs add up to more than the total."
                     else -> "Buffer: ${rupees(draft.bufferPaise)}, whatever is left over. " +
                         "A normal day's share works out to about ${rupees(draft.dailyPaise / 30)}."
                 },
@@ -214,6 +213,10 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().height(50.dp),
             ) { Text("Save", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
+
+        item { PlannedSettings(ui, repo) }
+        item { LimitSettings(ui, repo) }
+        item { BalanceSettings(repo, baseline) }
 
         item {
             GroupHeader("Automatic capture")
@@ -261,8 +264,10 @@ fun SettingsScreen(
                     scope.launch { shareText(context, repo.exportCsv()) }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            BackupRows(repo)
             Text(
-                "Everything stays on this phone. There is no account and no server.",
+                "Everything stays on this phone. There is no account and no server. Keep a backup file somewhere safe, such as Google Drive.",
                 fontSize = 13.sp,
                 color = secondary,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),

@@ -36,8 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import com.rags.pace.core.BudgetEngine
-import com.rags.pace.core.Categorizer
+import com.rags.pace.core.Bucket
 import com.rags.pace.core.Category
+import com.rags.pace.core.Planned
+import com.rags.pace.core.PlannedStatus
+import com.rags.pace.core.Plans
+import com.rags.pace.core.Spend
 import com.rags.pace.core.Config
 import com.rags.pace.core.Snapshot
 import com.rags.pace.core.UpdateInfo
@@ -50,6 +54,7 @@ import com.rags.pace.data.Repo
 import com.rags.pace.data.Split
 import com.rags.pace.data.Txn
 import com.rags.pace.data.Updater
+import com.rags.pace.data.categoryFor
 import com.rags.pace.data.localDate
 import com.rags.pace.data.spends
 import java.time.LocalDate
@@ -96,6 +101,8 @@ data class Ui(
     val snap: Snapshot,
     val today: LocalDate,
     val categories: Map<String, String>,
+    val planned: List<Planned>,
+    val limits: Map<String, Long>,
 ) {
     val cycleTxns: List<Txn> =
         txns.filter { val d = it.localDate(); !d.isBefore(snap.cycleStart) && !d.isAfter(snap.cycleEnd) }
@@ -108,9 +115,22 @@ data class Ui(
     fun splitsOf(txn: Txn): List<Split> = splits.filter { it.txnId == txn.id }
     fun txn(id: Long): Txn? = txns.firstOrNull { it.id == id }
 
-    /** The user's own choice for this payee if there is one, otherwise a guess from the name. */
-    fun categoryOf(txn: Txn): Category =
-        Category.of(categories[txn.label.lowercase()]) ?: Categorizer.guess("${txn.payee} ${txn.note}")
+    fun categoryOf(txn: Txn): Category = categoryFor(txn, categories)
+
+    /** Planned costs for this cycle, with whether each has been paid. */
+    val plannedStatus: List<PlannedStatus> = Plans.status(
+        planned,
+        cycleTxns.filter { it.kind == Txn.KIND_SPEND && it.bucket == Bucket.FIXED.name }.map { it.label.lowercase() }.toSet(),
+        snap.cycleStart, snap.cycleEnd, today,
+    )
+
+    /** Spends of the cycle before this one, for the review. */
+    val previousSpends: List<Spend> = txns.spends().filter {
+        !it.date.isBefore(snap.cycleStart.minusMonths(1)) && it.date.isBefore(snap.cycleStart)
+    }
+
+    fun spentIn(category: Category): Long =
+        cycleTxns.filter { it.kind == Txn.KIND_SPEND && categoryOf(it) == category }.sumOf { it.sharePaise }
 }
 
 @Composable
@@ -124,10 +144,13 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val profile by prefs.profile.collectAsState()
     val lookId by prefs.look.collectAsState()
     val categories by prefs.categories.collectAsState()
+    val planned by prefs.planned.collectAsState()
+    val limits by prefs.limits.collectAsState()
+    val baseline by prefs.baseline.collectAsState()
     val look = lookOf(lookId)
 
     val today = LocalDate.now()
-    val ui = remember(txns, splits, outings, config, profile, today, categories) {
+    val ui = remember(txns, splits, outings, config, profile, today, categories, planned, limits) {
         Ui(
             config = config,
             profile = profile,
@@ -138,6 +161,8 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
             snap = repo.snapshotOf(config, txns, today),
             today = today,
             categories = categories,
+            planned = planned,
+            limits = limits,
         )
     }
 
@@ -184,6 +209,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
                         ui = ui,
                         listening = listening,
                         update = update,
+                        repo = repo,
                         onScan = { scan() },
                         onStartOuting = { startOuting = true },
                         onEndOuting = { endOuting() },
@@ -192,13 +218,18 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
                         onTxn = { detailId = it.id },
                     )
                     Dest.ACTIVITY -> ActivityScreen(ui, repo) { detailId = it.id }
-                    Dest.INSIGHTS -> InsightsScreen(ui)
+                    Dest.INSIGHTS -> InsightsScreen(ui) { suggested ->
+                        prefs.save(suggested, profile)
+                        repo.configChanged()
+                        Toast.makeText(context, "Split updated", Toast.LENGTH_SHORT).show()
+                    }
                     Dest.SETTINGS -> SettingsScreen(
                         ui = ui,
                         repo = repo,
                         look = look,
                         listening = listening,
                         update = update,
+                        baseline = baseline,
                         onUpdate = { update = it },
                         onLook = { prefs.setLook(it) },
                         onSave = { c, p ->

@@ -6,6 +6,11 @@ import androidx.room.Room
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.CaptureParser
+import com.rags.pace.core.Categorizer
+import com.rags.pace.core.Category
+import com.rags.pace.core.Planned
+import com.rags.pace.core.Plans
+import com.rags.pace.core.rupees
 import com.rags.pace.core.Config
 import com.rags.pace.core.Credit
 import com.rags.pace.core.GPayEntry
@@ -23,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -53,8 +60,103 @@ class Prefs private constructor(context: Context) {
             .mapNotNull { line -> line.split('|', limit = 2).takeIf { it.size == 2 }?.let { it[1] to it[0] } }
             .toMap()
     )
+    private val plannedState = MutableStateFlow(readPlanned())
+    private val limitState = MutableStateFlow(
+        sp.getStringSet("limits", emptySet()).orEmpty()
+            .mapNotNull { line -> line.split('|', limit = 2).takeIf { it.size == 2 }?.let { p -> p[1].toLongOrNull()?.let { p[0] to it } } }
+            .toMap()
+    )
+    private val baselineState = MutableStateFlow(
+        sp.getLong("balTime", 0L).takeIf { it > 0 }?.let { sp.getLong("balPaise", 0L) to it }
+    )
     val config: StateFlow<Config> = configState
     val profile: StateFlow<Profile> = profileState
+
+    /** Known costs that come every cycle. Their total is the Fixed bucket. */
+    val planned: StateFlow<List<Planned>> = plannedState
+
+    /** Optional monthly limit per category name, in paise. */
+    val limits: StateFlow<Map<String, Long>> = limitState
+
+    /** Bank balance and the time it was entered, for the balance check. */
+    val baseline: StateFlow<Pair<Long, Long>?> = baselineState
+
+    private fun readPlanned(): List<Planned> {
+        val saved = runCatching {
+            val array = JSONArray(sp.getString("planned", "[]"))
+            (0 until array.length()).map {
+                val o = array.getJSONObject(it)
+                Planned(o.getString("name"), o.getLong("paise"), o.getInt("day"))
+            }
+        }.getOrDefault(emptyList())
+        // A Fixed amount typed in an older version becomes one planned cost.
+        val oldFixed = sp.getLong("fixed", 0)
+        return if (saved.isEmpty() && oldFixed > 0 && !sp.contains("planned")) listOf(Planned("Fixed costs", oldFixed, 1)) else saved
+    }
+
+    fun setPlanned(list: List<Planned>) {
+        val array = JSONArray()
+        list.forEach { array.put(JSONObject().put("name", it.name).put("paise", it.paise).put("day", it.day)) }
+        val fixed = list.sumOf { it.paise }
+        sp.edit().putString("planned", array.toString()).putLong("fixed", fixed).apply()
+        plannedState.value = list
+        configState.value = configState.value.copy(fixedPaise = fixed)
+    }
+
+    fun setLimit(category: String, paise: Long?) {
+        val updated = if (paise == null || paise <= 0) limitState.value - category else limitState.value + (category to paise)
+        sp.edit().putStringSet("limits", updated.map { (key, value) -> "$key|$value" }.toSet()).apply()
+        limitState.value = updated
+    }
+
+    fun setBaseline(paise: Long, time: Long) {
+        sp.edit().putLong("balPaise", paise).putLong("balTime", time).apply()
+        baselineState.value = paise to time
+    }
+
+    /** Settings as JSON, for the backup file. */
+    fun toJson(): JSONObject {
+        val c = configState.value
+        val planned = JSONArray()
+        plannedState.value.forEach { planned.put(JSONObject().put("name", it.name).put("paise", it.paise).put("day", it.day)) }
+        return JSONObject()
+            .put("budget", c.budgetPaise).put("daily", c.dailyPaise).put("outing", c.outingPaise)
+            .put("startDay", c.cycleStartDay)
+            .put("upiId", profileState.value.upiId).put("upiName", profileState.value.name)
+            .put("look", lookState.value)
+            .put("categories", JSONObject(categoryState.value))
+            .put("limits", JSONObject(limitState.value.mapValues { it.value }))
+            .put("planned", planned)
+    }
+
+    fun fromJson(o: JSONObject) {
+        val plannedList = o.optJSONArray("planned")?.let { array ->
+            (0 until array.length()).map {
+                val p = array.getJSONObject(it)
+                Planned(p.getString("name"), p.getLong("paise"), p.getInt("day"))
+            }
+        }.orEmpty()
+        save(
+            Config(
+                budgetPaise = o.optLong("budget", 500_000),
+                dailyPaise = o.optLong("daily", 280_000),
+                outingPaise = o.optLong("outing", 150_000),
+                fixedPaise = plannedList.sumOf { it.paise },
+                cycleStartDay = o.optInt("startDay", 1),
+            ),
+            Profile(o.optString("upiId"), o.optString("upiName")),
+        )
+        setPlanned(plannedList)
+        setLook(o.optString("look", "classic"))
+        val cats = o.optJSONObject("categories")
+        val catMap = if (cats == null) emptyMap() else cats.keys().asSequence().associateWith { cats.getString(it) }
+        sp.edit().putStringSet("categories", catMap.map { (key, value) -> "$value|$key" }.toSet()).apply()
+        categoryState.value = catMap
+        val lim = o.optJSONObject("limits")
+        val limMap = if (lim == null) emptyMap() else lim.keys().asSequence().associateWith { lim.getLong(it) }
+        sp.edit().putStringSet("limits", limMap.map { (key, value) -> "$key|$value" }.toSet()).apply()
+        limitState.value = limMap
+    }
 
     /** Id of the selected colour look. */
     val look: StateFlow<String> = lookState
@@ -95,6 +197,10 @@ class Prefs private constructor(context: Context) {
             }
     }
 }
+
+/** The user's own choice for this payee if there is one, otherwise a guess from the name. */
+fun categoryFor(txn: Txn, overrides: Map<String, String>): Category =
+    Category.of(overrides[txn.label.lowercase()]) ?: Categorizer.guess("${txn.payee} ${txn.note}")
 
 fun Txn.localDate(): LocalDate =
     Instant.ofEpochMilli(timeMillis).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -277,6 +383,125 @@ class Repo private constructor(private val app: Context) {
 
     fun setCategory(txn: Txn, category: String) = prefs.setCategory(txn.label, category)
 
+    fun setPlanned(list: List<Planned>) {
+        prefs.setPlanned(list)
+        configChanged()
+    }
+
+    fun setLimit(category: String, paise: Long?) = prefs.setLimit(category, paise)
+
+    /** Logs a planned cost as paid: a spend in the Fixed bucket carrying its name. */
+    fun markPlannedPaid(item: Planned) = addSpend(item.paise, Bucket.FIXED, item.name, emptyList())
+
+    fun setBaseline(paise: Long) = prefs.setBaseline(paise, System.currentTimeMillis())
+
+    /** Compares the bank balance typed by the user with what Pace expects since the last check. */
+    suspend fun balanceGap(actualPaise: Long): Long? = withContext(Dispatchers.IO) {
+        val (base, since) = prefs.baseline.value ?: return@withContext null
+        val txns = dao.allTxns().filter { it.timeMillis >= since }
+        val out = txns.filter { it.kind == Txn.KIND_SPEND }.sumOf { it.amountPaise }
+        val topUps = txns.filter { it.kind == Txn.KIND_TOPUP }.sumOf { it.amountPaise }
+        val repaid = dao.allSplits().filter { (it.settledMillis ?: 0) >= since }.sumOf { it.paise }
+        Plans.balanceGap(base, out, topUps + repaid, actualPaise)
+    }
+
+    /** A line for the morning brief when a planned cost is due today or tomorrow. */
+    suspend fun plannedDueSoon(): String? {
+        val all = dao.allTxns()
+        val s = snapshotOf(prefs.config.value, all)
+        val paid = all.filter { it.kind == Txn.KIND_SPEND && it.bucket == Bucket.FIXED.name }
+            .filter { val d = it.localDate(); !d.isBefore(s.cycleStart) && !d.isAfter(s.cycleEnd) }
+            .map { it.label.lowercase() }.toSet()
+        val due = Plans.status(prefs.planned.value, paid, s.cycleStart, s.cycleEnd, LocalDate.now())
+            .filter { !it.paid && it.daysUntil in 0..1 }
+        if (due.isEmpty()) return null
+        return due.joinToString(", ") { "${it.item.name} ${rupees(it.item.paise)} due ${if (it.daysUntil == 0L) "today" else "tomorrow"}" }
+    }
+
+    /** When a category with a limit is at 80% or more after this payment, a line saying so. */
+    private fun limitLine(added: Txn, all: List<Txn>, s: Snapshot): String? {
+        if (added.kind != Txn.KIND_SPEND) return null
+        val overrides = prefs.categories.value
+        val category = categoryFor(added, overrides)
+        val limit = prefs.limits.value[category.name] ?: return null
+        val spent = all.filter { it.kind == Txn.KIND_SPEND }
+            .filter { val d = it.localDate(); !d.isBefore(s.cycleStart) && !d.isAfter(s.cycleEnd) }
+            .filter { categoryFor(it, overrides) == category }
+            .sumOf { it.sharePaise }
+        return when {
+            spent > limit -> "${category.label} is ${rupees(spent - limit)} over its ${rupees(limit)} limit"
+            spent * 10 >= limit * 8 -> "${category.label}: ${rupees(spent)} of its ${rupees(limit)} limit used"
+            else -> null
+        }
+    }
+
+    /** Everything Pace holds, as one JSON document. */
+    suspend fun backupJson(): String = withContext(Dispatchers.IO) {
+        fun orNull(value: Any?): Any = value ?: JSONObject.NULL
+        val txns = JSONArray()
+        dao.allTxns().forEach { t ->
+            txns.put(
+                JSONObject().put("id", t.id).put("amount", t.amountPaise).put("share", t.sharePaise)
+                    .put("bucket", t.bucket).put("payee", t.payee).put("note", t.note).put("time", t.timeMillis)
+                    .put("source", t.source).put("ref", orNull(t.ref)).put("outing", orNull(t.outingId)).put("kind", t.kind)
+            )
+        }
+        val splits = JSONArray()
+        dao.allSplits().forEach { s ->
+            splits.put(
+                JSONObject().put("id", s.id).put("txn", s.txnId).put("person", s.person).put("paise", s.paise)
+                    .put("settled", orNull(s.settledMillis))
+            )
+        }
+        val outings = JSONArray()
+        dao.allOutings().forEach { o ->
+            outings.put(
+                JSONObject().put("id", o.id).put("name", o.name).put("cap", o.capPaise).put("start", o.startMillis)
+                    .put("end", orNull(o.endMillis))
+            )
+        }
+        val payees = JSONArray()
+        dao.allPayees().forEach { p -> payees.put(JSONObject().put("payee", p.payee).put("bucket", p.bucket)) }
+        JSONObject().put("app", "pace").put("format", 1).put("prefs", prefs.toJson())
+            .put("txns", txns).put("splits", splits).put("outings", outings).put("payees", payees)
+            .toString(2)
+    }
+
+    /** Replaces everything with the contents of a backup. Nothing is touched unless the whole file reads cleanly. */
+    suspend fun restoreJson(text: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = JSONObject(text)
+            require(root.optString("app") == "pace") { "Not a Pace backup" }
+            fun JSONObject.longOrNull(key: String): Long? = if (isNull(key)) null else getLong(key)
+            fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+            val txns = root.getJSONArray("txns").objects().map { o ->
+                Txn(
+                    id = o.getLong("id"), amountPaise = o.getLong("amount"), sharePaise = o.getLong("share"),
+                    bucket = o.getString("bucket"), payee = o.optString("payee"), note = o.optString("note"),
+                    timeMillis = o.getLong("time"), source = o.optString("source", "manual"),
+                    ref = if (o.isNull("ref")) null else o.getString("ref"),
+                    outingId = o.longOrNull("outing"), kind = o.optString("kind", Txn.KIND_SPEND),
+                )
+            }
+            val splits = root.getJSONArray("splits").objects().map { o ->
+                Split(o.getLong("id"), o.getLong("txn"), o.getString("person"), o.getLong("paise"), o.longOrNull("settled"))
+            }
+            val outings = root.getJSONArray("outings").objects().map { o ->
+                Outing(o.getLong("id"), o.getString("name"), o.getLong("cap"), o.getLong("start"), o.longOrNull("end"))
+            }
+            val payees = root.getJSONArray("payees").objects().map { o -> PayeeBucket(o.getString("payee"), o.getString("bucket")) }
+
+            dao.clearSplits(); dao.clearTxns(); dao.clearOutings(); dao.clearPayees()
+            outings.forEach { dao.insertOuting(it) }
+            txns.forEach { dao.insertTxn(it) }
+            splits.forEach { dao.insertSplit(it) }
+            payees.forEach { dao.rememberPayee(it) }
+            root.optJSONObject("prefs")?.let { prefs.fromJson(it) }
+            afterChange(null)
+            txns.size
+        }
+    }
+
     /**
      * Adds payments from a Google Pay history export. Anything already logged within a few
      * minutes at the same amount is skipped, so importing twice is harmless.
@@ -383,7 +608,7 @@ class Repo private constructor(private val app: Context) {
     private suspend fun afterChange(added: Txn?) {
         runCatching { PaceWidget().updateAll(app) }
         val state = widgetState()
-        if (added != null) Notifier.paymentLogged(app, added, state)
+        if (added != null) Notifier.paymentLogged(app, added, state, limitLine(added, dao.allTxns(), state.snapshot))
         if (state.outing != null) Notifier.outing(app, state.outing, state.outingSpentPaise)
     }
 

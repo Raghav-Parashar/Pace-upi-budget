@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.Category
+import com.rags.pace.core.Config
 import com.rags.pace.core.UpdateInfo
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
@@ -38,6 +39,7 @@ fun TodayScreen(
     ui: Ui,
     listening: Boolean,
     update: UpdateInfo?,
+    repo: Repo,
     onScan: () -> Unit,
     onStartOuting: () -> Unit,
     onEndOuting: () -> Unit,
@@ -217,6 +219,10 @@ fun TodayScreen(
                     }
                 }
             }
+        }
+
+        if (ui.plannedStatus.any { !it.paid }) {
+            item(key = "upcoming") { UpcomingGroup(ui, repo) }
         }
 
         val latest = ui.cycleTxns.take(5)
@@ -403,7 +409,7 @@ private fun CategoryFilter(used: List<Category>, selected: Category?, onSelect: 
 }
 
 @Composable
-fun InsightsScreen(ui: Ui) {
+fun InsightsScreen(ui: Ui, onApplySplit: (Config) -> Unit) {
     val look = LocalLook.current
     val s = ui.snap
     val spendTxns = ui.cycleTxns.filter { it.kind == Txn.KIND_SPEND }
@@ -476,6 +482,13 @@ fun InsightsScreen(ui: Ui) {
                     }
                 }
             }
+        }
+
+        if (ui.limits.isNotEmpty()) {
+            item { LimitsCard(ui) }
+        }
+        if (ui.previousSpends.isNotEmpty()) {
+            item { ReviewCard(ui, onApplySplit) }
         }
 
         item {
