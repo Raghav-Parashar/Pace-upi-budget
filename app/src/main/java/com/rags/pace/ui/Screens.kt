@@ -3,18 +3,21 @@ package com.rags.pace.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.BudgetEngine
+import com.rags.pace.core.Category
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
 import com.rags.pace.data.Txn
@@ -23,53 +26,55 @@ import com.rags.pace.data.spends
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
-private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 176.dp)
+private val screenPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
 
 @Composable
 fun TodayScreen(
     ui: Ui,
-    padding: PaddingValues,
     listening: Boolean,
+    onScan: () -> Unit,
     onStartOuting: () -> Unit,
     onEndOuting: () -> Unit,
     onTopUp: () -> Unit,
     onOpen: (Dest) -> Unit,
     onTxn: (Txn) -> Unit,
 ) {
+    val look = LocalLook.current
     val s = ui.snap
+    val dateLine = remember(ui.today) { ui.today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = listPadding,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = screenPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "title") { LargeTitle("Today", dateLine) }
+
         ui.active?.let { outing ->
             item(key = "outing") {
                 val spent = ui.outingSpent(outing)
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val left = outing.capPaise - spent
+                Group {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Outing in progress", style = MaterialTheme.typography.labelLarge)
-                                Text(outing.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                Text("OUTING IN PROGRESS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = look.accent)
+                                Text(outing.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             }
-                            FilledTonalButton(onClick = onEndOuting) { Text("End") }
+                            PillButton("End", onClick = onEndOuting)
                         }
                         MiniBar(
                             fraction = if (outing.capPaise > 0) spent.toFloat() / outing.capPaise else 1f,
                             color = stateColor(spent, outing.capPaise),
                         )
-                        val left = outing.capPaise - spent
                         Text(
                             if (left >= 0) "${rupees(spent)} spent · ${rupees(left)} left of ${rupees(outing.capPaise)}"
                             else "${rupees(spent)} spent · ${rupees(-left)} over the ${rupees(outing.capPaise)} cap",
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 15.sp,
+                            color = if (left >= 0) look.secondary else MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -77,48 +82,52 @@ fun TodayScreen(
         }
 
         item(key = "hero") {
-            PaceCard {
+            HeroCard {
                 val over = s.safeTodayPaise < 0
                 TodayRing(
                     spent = s.spentTodayPaise,
                     allowance = s.todayAllowancePaise,
-                    modifier = Modifier.size(220.dp).align(Alignment.CenterHorizontally),
+                    track = look.onHero.copy(alpha = 0.22f),
+                    color = if (over) Color(0xFFFFD60A) else look.onHero,
+                    modifier = Modifier.size(224.dp).align(Alignment.CenterHorizontally),
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            if (over) "over today by" else "safe to spend today",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (over) "OVER TODAY BY" else "SAFE TO SPEND",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = look.onHero.copy(alpha = 0.8f),
                         )
                         Text(
                             rupees(if (over) -s.safeTodayPaise else s.safeTodayPaise),
-                            style = MaterialTheme.typography.displayMedium,
+                            fontSize = 52.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            color = look.onHero,
                         )
                         Text(
                             "${rupees(s.spentTodayPaise)} of ${rupees(s.todayAllowancePaise)} used",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp,
+                            color = look.onHero.copy(alpha = 0.8f),
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
                 Text(
                     when {
                         over -> "Tomorrow onward drops to ${rupees(s.tomorrowAllowancePaise)} a day."
                         s.daysLeft > 1 -> "Leave it unspent and tomorrow rises to ${rupees(s.tomorrowAllowancePaise)}."
                         else -> "Last day of this cycle."
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 15.sp,
+                    color = look.onHero,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
                 if (ui.streak >= 2) {
                     Text(
-                        "${ui.streak} days in a row within your share",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Good,
+                        "🔥 ${ui.streak} days in a row within your share",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = look.onHero.copy(alpha = 0.9f),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
@@ -126,197 +135,267 @@ fun TodayScreen(
             }
         }
 
+        item(key = "actions") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Scan & pay", Modifier.weight(1f), filled = true, onClick = onScan)
+                if (ui.active == null) PillButton("Outing", Modifier.weight(1f), onClick = onStartOuting)
+                PillButton("Top-up", Modifier.weight(1f), onClick = onTopUp)
+            }
+        }
+
         item(key = "pace") {
-            PaceCard {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Daily money", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            GroupHeader("Daily money")
+            Group {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("${rupees(s.dailyLeftPaise)} left", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("Day ${s.dayNumber} of ${s.totalDays}", fontSize = 15.sp, color = look.secondary)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val ahead = s.bankedPaise >= 0
+                    PaceBar(
+                        usedFraction = if (s.dailyPoolPaise > 0) s.dailySpentPaise.toFloat() / s.dailyPoolPaise else 1f,
+                        expectedFraction = s.dayNumber.toFloat() / s.totalDays,
+                        color = if (ahead) Good else MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (ahead) "${rupees(s.bankedPaise)} banked ahead of an even pace. The tick marks today."
+                        else "${rupees(-s.bankedPaise)} behind an even pace. The tick marks today.",
+                        fontSize = 14.sp,
+                        color = if (ahead) look.secondary else MaterialTheme.colorScheme.error,
+                    )
+                    s.runOutDate?.let {
                         Text(
-                            "${rupees(s.dailyLeftPaise)} left",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            "At this rate daily money runs out on ${it.short()}.",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    Text("day ${s.dayNumber} of ${s.totalDays}", style = MaterialTheme.typography.bodyMedium)
-                }
-                Spacer(Modifier.height(10.dp))
-                val ahead = s.bankedPaise >= 0
-                PaceBar(
-                    usedFraction = if (s.dailyPoolPaise > 0) s.dailySpentPaise.toFloat() / s.dailyPoolPaise else 1f,
-                    expectedFraction = s.dayNumber.toFloat() / s.totalDays,
-                    color = if (ahead) Good else MaterialTheme.colorScheme.error,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (ahead) "${rupees(s.bankedPaise)} banked ahead of an even pace. The tick marks today."
-                    else "${rupees(-s.bankedPaise)} behind an even pace. The tick marks today.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (ahead) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                )
-                s.runOutDate?.let {
-                    Text(
-                        "At this rate daily money runs out on ${it.short()}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
                 }
             }
         }
 
         item(key = "buckets") {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                BucketCard(Bucket.OUTING, s.outingLeftPaise, s.outingAllocPaise, Modifier.weight(1f).fillMaxHeight())
+            GroupHeader("Buckets")
+            Group {
+                BucketRow(Bucket.OUTING, s.outingLeftPaise, s.outingAllocPaise)
                 if (s.fixedAllocPaise > 0) {
-                    BucketCard(Bucket.FIXED, s.fixedLeftPaise, s.fixedAllocPaise, Modifier.weight(1f).fillMaxHeight())
+                    RowDivider()
+                    BucketRow(Bucket.FIXED, s.fixedLeftPaise, s.fixedAllocPaise)
                 }
-                BucketCard(Bucket.BUFFER, s.bufferLeftPaise, s.bufferAllocPaise, Modifier.weight(1f).fillMaxHeight())
+                RowDivider()
+                BucketRow(Bucket.BUFFER, s.bufferLeftPaise, s.bufferAllocPaise)
             }
         }
 
-        item(key = "actions") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (ui.active == null) {
-                    FilledTonalButton(onClick = onStartOuting, modifier = Modifier.weight(1f)) { Text("Start an outing") }
-                }
-                OutlinedButton(onClick = onTopUp, modifier = Modifier.weight(1f)) { Text("Got extra money") }
-            }
-        }
-
-        if (ui.openSplits.isNotEmpty()) {
-            item(key = "owed") {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(Dest.ACTIVITY) },
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("${rupees(ui.owedPaise)} owed to you", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${ui.openSplits.size} unpaid shares. Tap to remind or settle.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+        if (ui.openSplits.isNotEmpty() || !listening) {
+            item(key = "alerts") {
+                Group {
+                    if (ui.openSplits.isNotEmpty()) {
+                        NavRow(
+                            title = "${rupees(ui.owedPaise)} owed to you",
+                            detail = "${ui.openSplits.size} unpaid shares. Remind or settle.",
+                        ) { onOpen(Dest.ACTIVITY) }
                     }
-                }
-            }
-        }
-
-        if (!listening) {
-            item(key = "capture") {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(Dest.SETUP) },
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Automatic capture is off", style = MaterialTheme.typography.titleMedium)
-                        Text("Payments are not being logged by themselves. Tap to turn it on.", style = MaterialTheme.typography.bodyMedium)
+                    if (ui.openSplits.isNotEmpty() && !listening) RowDivider()
+                    if (!listening) {
+                        NavRow(
+                            title = "Automatic capture is off",
+                            detail = "Payments are not being logged by themselves.",
+                            danger = true,
+                        ) { onOpen(Dest.SETTINGS) }
                     }
                 }
             }
         }
 
         val latest = ui.cycleTxns.take(5)
-        item(key = "latest-title") { SectionTitle(if (latest.isEmpty()) "No spends yet this month" else "Latest") }
-        items(latest, key = { it.id }) { txn -> TxnRow(txn, ui, onTxn) }
+        item(key = "latest") {
+            GroupHeader(if (latest.isEmpty()) "No spends yet this month" else "Latest")
+            if (latest.isNotEmpty()) {
+                Group {
+                    latest.forEachIndexed { index, txn ->
+                        if (index > 0) RowDivider(inset = 66)
+                        TxnRow(txn, ui, onTxn)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BucketRow(bucket: Bucket, leftPaise: Long, allocPaise: Long) {
+    val look = LocalLook.current
+    val used = allocPaise - leftPaise
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BucketDot(bucket)
+            Text(bucket.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text(
+                "${rupees(leftPaise)} left",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (leftPaise < 0) MaterialTheme.colorScheme.error else look.label,
+            )
+            Text("of ${rupees(allocPaise)}", fontSize = 13.sp, color = look.secondary)
+        }
+        MiniBar(
+            fraction = if (allocPaise > 0) used.toFloat() / allocPaise else 1f,
+            color = if (leftPaise < 0) MaterialTheme.colorScheme.error else bucketColor(bucket),
+        )
     }
 }
 
 @Composable
 fun TxnRow(txn: Txn, ui: Ui, onClick: (Txn) -> Unit) {
+    val look = LocalLook.current
     val time = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val topUp = txn.kind == Txn.KIND_TOPUP
     val split = ui.splitsOf(txn)
+    val category = ui.categoryOf(txn)
     Row(
-        Modifier.fillMaxWidth().clickable { onClick(txn) }.padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable { onClick(txn) }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BucketDot(Bucket.of(txn.bucket))
+        if (topUp) {
+            Box(
+                Modifier.size(38.dp).then(Modifier),
+                contentAlignment = Alignment.Center,
+            ) { Text("➕", fontSize = 18.sp) }
+        } else {
+            CategoryIcon(category)
+        }
         Column(Modifier.weight(1f)) {
-            Text(txn.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(txn.label, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val details = buildList {
-                add(if (topUp) "Added to budget" else Bucket.of(txn.bucket).label)
+                add(if (topUp) "Added to budget" else "${category.label} · ${Bucket.of(txn.bucket).label}")
                 add(time.format(Date(txn.timeMillis)))
                 if (split.isNotEmpty()) add("split ${split.size + 1} ways")
-                if (txn.source != "manual") add("auto")
             }
-            Text(
-                details.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(details.joinToString(" · "), fontSize = 13.sp, color = look.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 (if (topUp) "+" else "") + rupees(txn.sharePaise),
-                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (topUp) Good else MaterialTheme.colorScheme.onSurface,
+                color = if (topUp) Good else look.label,
             )
             if (txn.sharePaise != txn.amountPaise) {
-                Text(
-                    "of ${rupees(txn.amountPaise)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("of ${rupees(txn.amountPaise)}", fontSize = 12.sp, color = look.secondary)
             }
         }
     }
 }
 
 @Composable
-fun ActivityScreen(ui: Ui, repo: Repo, padding: PaddingValues, onTxn: (Txn) -> Unit) {
+fun ActivityScreen(ui: Ui, repo: Repo, onTxn: (Txn) -> Unit) {
+    val look = LocalLook.current
     val context = LocalContext.current
-    val dayFormat = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
-    val byDay = ui.cycleTxns.groupBy { it.localDate() }.toList().sortedByDescending { it.first }
+    val dayFormat = remember { DateTimeFormatter.ofPattern("EEEE d MMM", Locale.getDefault()) }
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf<Category?>(null) }
+
+    val shown = ui.cycleTxns.filter { txn ->
+        val q = query.trim()
+        val matchesText = q.isEmpty() || txn.label.contains(q, ignoreCase = true) || txn.note.contains(q, ignoreCase = true)
+        val matchesCategory = filter == null || (txn.kind == Txn.KIND_SPEND && ui.categoryOf(txn) == filter)
+        matchesText && matchesCategory
+    }
+    val byDay = shown.groupBy { it.localDate() }.toList().sortedByDescending { it.first }
+    val used = ui.cycleTxns.filter { it.kind == Txn.KIND_SPEND }.map { ui.categoryOf(it) }.distinct()
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = listPadding,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = screenPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (ui.openSplits.isNotEmpty()) {
-            item(key = "owed-title") { SectionTitle("Owed to you · ${rupees(ui.owedPaise)}") }
-            items(ui.openSplits, key = { "split-${it.id}" }) { split ->
-                val what = ui.txn(split.txnId)?.label ?: "a shared bill"
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${split.person} · ${rupees(split.paise)}", style = MaterialTheme.typography.bodyLarge)
-                        Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item(key = "title") { LargeTitle("Activity") }
+        item(key = "search") {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search this month") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (used.size > 1) {
+            item(key = "filters") {
+                CategoryFilter(used, filter) { filter = it }
+            }
+        }
+
+        if (ui.openSplits.isNotEmpty() && query.isBlank() && filter == null) {
+            item(key = "owed") {
+                GroupHeader("Owed to you · ${rupees(ui.owedPaise)}")
+                Group {
+                    ui.openSplits.forEachIndexed { index, split ->
+                        if (index > 0) RowDivider()
+                        val what = ui.txn(split.txnId)?.label ?: "a shared bill"
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${split.person} · ${rupees(split.paise)}", fontSize = 17.sp)
+                                Text(what, fontSize = 13.sp, color = look.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(onClick = {
+                                shareText(context, reminderText(ui.profile, split.person, split.paise, what))
+                            }) { Text("Remind") }
+                            TextButton(onClick = { repo.setSettled(split, true) }) { Text("Paid", fontWeight = FontWeight.SemiBold) }
+                        }
                     }
-                    TextButton(onClick = {
-                        shareText(context, reminderText(ui.profile, split.person, split.paise, what))
-                    }) { Text("Remind") }
-                    FilledTonalButton(onClick = { repo.setSettled(split, true) }) { Text("Paid") }
                 }
             }
-            item(key = "owed-divider") { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
         }
 
         if (byDay.isEmpty()) {
-            item(key = "empty") { SectionTitle("Nothing logged this month yet") }
+            item(key = "empty") {
+                GroupHeader(if (ui.cycleTxns.isEmpty()) "Nothing logged this month yet" else "Nothing matches")
+            }
         }
         byDay.forEach { (date, list) ->
             item(key = "day-$date") {
                 val total = list.filter { it.kind == Txn.KIND_SPEND }.sumOf { it.sharePaise }
-                val millis = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp)) {
-                    Text(
-                        dayFormat.format(Date(millis)),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(rupees(total), style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)) {
+                    Text(date.format(dayFormat).uppercase(), fontSize = 13.sp, color = look.secondary, modifier = Modifier.weight(1f))
+                    Text(rupees(total), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = look.secondary)
+                }
+                Group {
+                    list.forEachIndexed { index, txn ->
+                        if (index > 0) RowDivider(inset = 66)
+                        TxnRow(txn, ui, onTxn)
+                    }
                 }
             }
-            items(list, key = { it.id }) { txn -> TxnRow(txn, ui, onTxn) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryFilter(used: List<Category>, selected: Category?, onSelect: (Category?) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("All") })
+        used.forEach { category ->
+            FilterChip(
+                selected = selected == category,
+                onClick = { onSelect(if (selected == category) null else category) },
+                label = { Text("${category.emoji} ${category.label}") },
+            )
         }
     }
 }
 
 @Composable
-fun InsightsScreen(ui: Ui, padding: PaddingValues) {
+fun InsightsScreen(ui: Ui) {
+    val look = LocalLook.current
     val s = ui.snap
     val spendTxns = ui.cycleTxns.filter { it.kind == Txn.KIND_SPEND }
     val days = remember(ui.txns, ui.today) { BudgetEngine.dailyTotals(ui.txns.spends(), ui.today, 14) }
@@ -324,24 +403,85 @@ fun InsightsScreen(ui: Ui, padding: PaddingValues) {
         val date = s.cycleStart.plusDays((n - 1).toLong())
         spendTxns.none { it.localDate() == date }
     }
+    val byCategory = spendTxns.groupBy { ui.categoryOf(it) }
+        .map { (category, list) -> category to list.sumOf { it.sharePaise } }
+        .sortedByDescending { it.second }
+    val total = s.spentTotalPaise.coerceAtLeast(1)
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = listPadding,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = screenPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { LargeTitle("Insights", "Day ${s.dayNumber} of ${s.totalDays}") }
+
         item {
+            GroupHeader("Where it went")
             PaceCard {
-                Text("Last 14 days", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
+                if (byCategory.isEmpty()) {
+                    Text("Nothing spent yet this month.", fontSize = 15.sp, color = look.secondary)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Donut(
+                            slices = byCategory.map { (category, paise) -> categoryColor(category) to paise.toFloat() },
+                            modifier = Modifier.size(132.dp),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(rupees(s.spentTotalPaise), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("spent", fontSize = 12.sp, color = look.secondary)
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            byCategory.take(5).forEach { (category, paise) ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(category.emoji, fontSize = 15.sp)
+                                    Text(" ${category.label}", fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Text("${paise * 100 / total}%", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (byCategory.isNotEmpty()) {
+            item {
+                Group {
+                    byCategory.forEachIndexed { index, (category, paise) ->
+                        if (index > 0) RowDivider(inset = 66)
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CategoryIcon(category)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row {
+                                    Text(category.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                                    Text(rupees(paise), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                MiniBar(paise.toFloat() / total, categoryColor(category))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            GroupHeader("Last 14 days")
+            PaceCard {
                 DayBars(days, ui.normalDayPaise)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "The line is a normal day's share, ${rupees(ui.normalDayPaise)}. Red bars went over it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    color = look.secondary,
                 )
             }
         }
+
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Stat("Spent so far", rupees(s.spentTotalPaise), Modifier.weight(1f))
@@ -349,69 +489,56 @@ fun InsightsScreen(ui: Ui, padding: PaddingValues) {
                 Stat("No-spend days", noSpendDays.toString(), Modifier.weight(1f))
             }
         }
-        item {
-            PaceCard {
-                Text("Where it went", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                val total = s.spentTotalPaise.coerceAtLeast(1)
-                Bucket.entries.forEach { bucket ->
-                    val spent = spendTxns.filter { Bucket.of(it.bucket) == bucket }.sumOf { it.sharePaise }
-                    if (spent > 0) {
-                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(bucket.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            Text("${rupees(spent)} · ${spent * 100 / total}%", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        MiniBar(spent.toFloat() / total, bucketColor(bucket), Modifier.padding(top = 4.dp))
-                    }
-                }
-                if (spendTxns.isEmpty()) Text("Nothing spent yet this month.", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+
         val places = spendTxns.groupBy { it.label }
             .map { (name, list) -> Triple(name, list.sumOf { it.sharePaise }, list.size) }
             .sortedByDescending { it.second }
             .take(5)
         if (places.isNotEmpty()) {
             item {
-                PaceCard {
-                    Text("Biggest this month", style = MaterialTheme.typography.titleMedium)
-                    places.forEach { (name, paise, count) ->
-                        Row(Modifier.padding(top = 10.dp)) {
+                GroupHeader("Biggest this month")
+                Group {
+                    places.forEachIndexed { index, (name, paise, count) ->
+                        if (index > 0) RowDivider()
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text(
                                 if (count > 1) "$name · $count times" else name,
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyLarge,
+                                fontSize = 17.sp,
+                                modifier = Modifier.weight(1f),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(rupees(paise), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(rupees(paise), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
+
         val finished = ui.outings.filter { it.endMillis != null }.take(6)
         if (finished.isNotEmpty()) {
             item {
-                PaceCard {
-                    Text("Outings", style = MaterialTheme.typography.titleMedium)
-                    finished.forEach { o ->
+                GroupHeader("Outings")
+                Group {
+                    finished.forEachIndexed { index, o ->
+                        if (index > 0) RowDivider()
                         val spent = ui.outingSpent(o)
                         val date = Instant.ofEpochMilli(o.startMillis).atZone(ZoneId.systemDefault()).toLocalDate()
                         val daysOfPace = if (ui.normalDayPaise > 0) spent.toDouble() / ui.normalDayPaise else 0.0
-                        Column(Modifier.padding(top = 10.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Row {
-                                Text("${o.name} · ${date.short()}", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                Text("${o.name} · ${date.short()}", fontSize = 17.sp, modifier = Modifier.weight(1f))
                                 Text(
                                     rupees(spent),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (spent > o.capPaise) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    color = if (spent > o.capPaise) MaterialTheme.colorScheme.error else look.label,
                                 )
                             }
                             Text(
                                 "Cap ${rupees(o.capPaise)} · ${String.format(Locale.US, "%.1f", daysOfPace)} days of normal spending",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                color = look.secondary,
                             )
                         }
                     }
@@ -423,10 +550,11 @@ fun InsightsScreen(ui: Ui, padding: PaddingValues) {
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+    val look = LocalLook.current
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = look.card, contentColor = look.label) {
         Column(Modifier.padding(14.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(label, fontSize = 12.sp, color = look.secondary)
         }
     }
 }

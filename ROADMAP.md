@@ -1,60 +1,72 @@
 # Pace roadmap
 
-Each version has one theme. A version ships only when the one before it has been
-used on a real phone, because capture behaviour differs by bank and device.
+Each version has one theme. Later versions depend on how the earlier ones behave on
+a real phone, because capture differs by bank and device.
 
 ## v1 Pacing (shipped)
 
 Safe to spend today, buckets, outing mode with a cap, equal bill splits, top-ups,
 automatic capture from notifications, widget, tile, morning brief, insights, CSV export.
 
-## v2 Pay through Pace (shipped, needs testing on a phone)
+## v2 Pay through Pace (shipped)
 
-- Scan a UPI code in Pace, see what the payment does to the budget, then hand it
-  to Google Pay. The spend is logged from Google Pay's result, with its reference.
-- Remembers the bucket per payee, so repeat payments need no choice.
-- Edit an entry's amount and note.
-- Unequal splits: set any friend's share to an exact amount.
+Scan a UPI code, see the effect on the budget, pay with Google Pay, log from the
+result. Remembered bucket per payee, entry editing, exact split shares.
 
-Open questions for testing: does Google Pay accept the handed-over link for shop
-codes and for personal codes, and does it report a result back?
+## v3 Look and insight (shipped)
 
-## v2.1 Capture tuned to the real messages
+- iOS-style interface: large titles, inset grouped lists, a tab bar with the add
+  button in the middle.
+- Five selectable looks: Classic, Midnight, Money, Crimson, Garnet.
+- Spending categories, guessed from the payee and corrected with one tap; the
+  correction applies to every entry from that payee.
+- Where-it-went ring chart, category breakdown, search and category filter.
+- Google Pay history import from a Google Takeout export.
+
+## v3.1 Capture tuned to the real messages
 
 Needs the capture log from a week of use.
 
 - Parsers for DCB Bank SMS and email formats and Google Pay notification text.
-- Smarter duplicate merging using the bank reference across sources.
-- A "capture health" line: when the last payment was seen from each source.
+- Duplicate merging by bank reference across sources.
+- Capture health: when each source last reported a payment.
 
-## v3 Plans and reviews
+## v4 Plans and reviews
 
 - Planned costs with dates (recharge on the 28th), reserved before the daily number.
 - Weekly check: enter the bank balance, Pace lists the gap to find missed payments.
-- Month-end review: what happened, and a suggested split for next month based on
-  actual spending instead of a guess.
-- Statement import (Google Pay and bank PDF or CSV) to backfill history.
-- Proper database migrations and a backup file, so no update ever loses data.
+- Month-end review with a suggested split for next month from actual spending.
+- Category budgets: an optional monthly limit per category with a warning at 80%.
+- Import the PDF statement from Google Pay's "Get statement" and bank statements.
+- Database migrations and a backup file, so no update ever loses data.
 
-## v4 Intelligence on the phone
+## v5 Intelligence on the phone
 
-- Learns payee to bucket from past choices, including new payees with similar names.
-- Notices an outing starting (several payments away from the usual places) and
-  offers to start outing mode.
-- Forecast for the rest of the month with a range, not a single date.
+- Learns categories and buckets for new payees from similar names.
+- Notices an outing starting and offers to start outing mode.
+- Forecast for the rest of the month as a range.
 - Ask in plain words: "how much did I spend on food this week?"
+- Widgets in every look, plus a lock-screen glance.
 
-## v5 Together
+## v6 Together
 
 Needs a small server, so it comes after everything local is solid.
 
-- Shared pot for a trip or an outing: everyone adds bills, Pace works out who owes whom.
+- Shared pot for a trip: everyone adds bills, Pace works out who owes whom.
 - Friends settle from a link without installing anything.
-- Optional encrypted backup and restore across phones.
+- Encrypted backup and restore across phones.
 
-## v6 For other students
+## v7 For other students
 
-- First-run setup that asks three questions and builds the budget.
+- Three-question first-run setup that builds the budget.
 - Other UPI apps and more banks.
 - Hindi and Telugu.
-- Release on Google Play under the money-management SMS exception.
+- Release on Google Play.
+
+## Known gaps today
+
+- Nothing has been confirmed on a real device yet: capture, scan and pay, and the
+  layout all need a first run.
+- The widget follows the system colours, not the selected look.
+- Splits are per bill; there are no running balances per friend.
+- Looks change colour only. Icons and fonts are the same in every look.

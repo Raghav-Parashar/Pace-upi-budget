@@ -8,6 +8,7 @@ import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.CaptureParser
 import com.rags.pace.core.Config
 import com.rags.pace.core.Credit
+import com.rags.pace.core.GPayEntry
 import com.rags.pace.core.Impact
 import com.rags.pace.core.Snapshot
 import com.rags.pace.core.Spend
@@ -21,9 +22,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /** Where friends should send their share. Optional. */
@@ -44,8 +47,31 @@ class Prefs private constructor(context: Context) {
     private val profileState = MutableStateFlow(
         Profile(sp.getString("upiId", "").orEmpty(), sp.getString("upiName", "").orEmpty())
     )
+    private val lookState = MutableStateFlow(sp.getString("look", "classic").orEmpty())
+    private val categoryState = MutableStateFlow(
+        sp.getStringSet("categories", emptySet()).orEmpty()
+            .mapNotNull { line -> line.split('|', limit = 2).takeIf { it.size == 2 }?.let { it[1] to it[0] } }
+            .toMap()
+    )
     val config: StateFlow<Config> = configState
     val profile: StateFlow<Profile> = profileState
+
+    /** Id of the selected colour look. */
+    val look: StateFlow<String> = lookState
+
+    /** The user's own category choices, keyed by lower-cased payee or note. */
+    val categories: StateFlow<Map<String, String>> = categoryState
+
+    fun setLook(id: String) {
+        sp.edit().putString("look", id).apply()
+        lookState.value = id
+    }
+
+    fun setCategory(label: String, category: String) {
+        val updated = categoryState.value + (label.lowercase() to category)
+        sp.edit().putStringSet("categories", updated.map { (key, value) -> "$value|$key" }.toSet()).apply()
+        categoryState.value = updated
+    }
 
     fun save(c: Config, p: Profile) {
         sp.edit()
@@ -78,6 +104,8 @@ fun List<Txn>.spends(): List<Spend> =
 
 fun List<Txn>.credits(): List<Credit> =
     filter { it.kind == Txn.KIND_TOPUP }.map { Credit(it.localDate(), it.amountPaise) }
+
+data class ImportResult(val added: Int, val duplicates: Int, val incoming: Int)
 
 /** What the home-screen widget needs in one read. */
 data class WidgetState(val snapshot: Snapshot, val outing: Outing?, val outingSpentPaise: Long)
@@ -247,6 +275,43 @@ class Repo private constructor(private val app: Context) {
 
     fun configChanged() = scope.launch { afterChange(null) }
 
+    fun setCategory(txn: Txn, category: String) = prefs.setCategory(txn.label, category)
+
+    /**
+     * Adds payments from a Google Pay history export. Anything already logged within a few
+     * minutes at the same amount is skipped, so importing twice is harmless.
+     */
+    suspend fun importGPay(entries: List<GPayEntry>): ImportResult = withContext(Dispatchers.IO) {
+        var added = 0
+        var duplicates = 0
+        var incoming = 0
+        entries.forEach { e ->
+            if (!e.isDebit) {
+                incoming++
+                return@forEach
+            }
+            val zone = if (e.utc) ZoneOffset.UTC else ZoneId.systemDefault()
+            val millis = e.time.atZone(zone).toInstant().toEpochMilli()
+            if (dao.countSimilar(e.paise, millis - IMPORT_WINDOW, millis + IMPORT_WINDOW) > 0) {
+                duplicates++
+                return@forEach
+            }
+            dao.insertTxn(
+                Txn(
+                    amountPaise = e.paise,
+                    sharePaise = e.paise,
+                    bucket = dao.bucketFor(e.payee.lowercase()) ?: Bucket.DAILY.name,
+                    payee = e.payee,
+                    timeMillis = millis,
+                    source = "gpay_import",
+                )
+            )
+            added++
+        }
+        afterChange(null)
+        ImportResult(added, duplicates, incoming)
+    }
+
     fun clearCaptures() = scope.launch { dao.clearCaptures() }
 
     suspend fun exportCsv(): String {
@@ -324,6 +389,7 @@ class Repo private constructor(private val app: Context) {
 
     companion object {
         private const val DEDUPE_WINDOW = 15 * 60_000L
+        private const val IMPORT_WINDOW = 5 * 60_000L
 
         @Volatile private var instance: Repo? = null
         fun get(context: Context): Repo =

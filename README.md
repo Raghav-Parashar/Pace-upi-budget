@@ -31,14 +31,18 @@ how much can I spend today?
   are never stored.
 - Notifications after each payment with one-tap bucket fixes, plus a morning brief.
 - Home-screen widget and a quick-settings tile for one-tap entry.
-- Insights: 14-day chart, where the money went, biggest payees, past outings.
+- Categories guessed from the payee, corrected with one tap, with a ring chart of
+  where the money went, search and filters.
+- Google Pay history import from a Google Takeout export.
+- iOS-style interface with five looks: Classic, Midnight, Money, Crimson, Garnet.
+- Insights: 14-day chart, biggest payees, past outings.
 - CSV export. All data stays on the phone. No server, no account.
 
 ## Install
 
 1. Open the repository's Releases page and download `pace.apk` from "Latest build".
 2. Install it (allow installs from your browser when asked).
-3. In Pace, open the settings icon and tap "Notification access". If Android says
+3. In Pace, open Settings and tap "Notification access". If Android says
    the setting is restricted: App info for Pace, three-dot menu, "Allow restricted
    settings", then turn notification access on.
 4. Add the Pace widget to the home screen, and the "Add spend" tile to quick settings.

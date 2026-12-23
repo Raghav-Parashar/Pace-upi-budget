@@ -13,11 +13,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -27,10 +28,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import com.rags.pace.core.BudgetEngine
+import com.rags.pace.core.Categorizer
+import com.rags.pace.core.Category
 import com.rags.pace.core.Config
 import com.rags.pace.core.Snapshot
 import com.rags.pace.core.UpiLink
@@ -61,9 +68,7 @@ class MainActivity : ComponentActivity() {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         BriefWorker.schedule(this)
-        setContent {
-            PaceTheme { App(Repo.get(this), Prefs.get(this), addRequest) }
-        }
+        setContent { App(Repo.get(this), Prefs.get(this), addRequest) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -76,26 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-private fun PaceTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val colors = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
-
-enum class Dest(val title: String) {
-    TODAY("Pace"),
-    ACTIVITY("Activity"),
-    INSIGHTS("Insights"),
-    SETUP("Budget and setup"),
-    LOG("Capture log"),
-}
+enum class Dest { TODAY, ACTIVITY, INSIGHTS, SETTINGS, LOG }
 
 /** Everything the screens read, derived once per change. */
 data class Ui(
@@ -107,6 +93,7 @@ data class Ui(
     val active: Outing?,
     val snap: Snapshot,
     val today: LocalDate,
+    val categories: Map<String, String>,
 ) {
     val cycleTxns: List<Txn> =
         txns.filter { val d = it.localDate(); !d.isBefore(snap.cycleStart) && !d.isAfter(snap.cycleEnd) }
@@ -118,9 +105,12 @@ data class Ui(
     fun outingSpent(o: Outing): Long = txns.filter { it.outingId == o.id }.sumOf { it.sharePaise }
     fun splitsOf(txn: Txn): List<Split> = splits.filter { it.txnId == txn.id }
     fun txn(id: Long): Txn? = txns.firstOrNull { it.id == id }
+
+    /** The user's own choice for this payee if there is one, otherwise a guess from the name. */
+    fun categoryOf(txn: Txn): Category =
+        Category.of(categories[txn.label.lowercase()]) ?: Categorizer.guess("${txn.payee} ${txn.note}")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val context = LocalContext.current
@@ -130,9 +120,12 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val outings by repo.outings.collectAsState(initial = emptyList())
     val config by prefs.config.collectAsState()
     val profile by prefs.profile.collectAsState()
+    val lookId by prefs.look.collectAsState()
+    val categories by prefs.categories.collectAsState()
+    val look = lookOf(lookId)
 
     val today = LocalDate.now()
-    val ui = remember(txns, splits, outings, config, profile, today) {
+    val ui = remember(txns, splits, outings, config, profile, today, categories) {
         Ui(
             config = config,
             profile = profile,
@@ -142,6 +135,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
             active = outings.firstOrNull { it.endMillis == null },
             snap = repo.snapshotOf(config, txns, today),
             today = today,
+            categories = categories,
         )
     }
 
@@ -150,11 +144,10 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     var topUp by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<String?>(null) }
     var payLink by remember { mutableStateOf<UpiLink?>(null) }
-    val isTab = dest == Dest.TODAY || dest == Dest.ACTIVITY || dest == Dest.INSIGHTS
     val listening = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
     BackHandler(enabled = dest != Dest.TODAY) {
-        dest = if (dest == Dest.LOG) Dest.SETUP else Dest.TODAY
+        dest = if (dest == Dest.LOG) Dest.SETTINGS else Dest.TODAY
     }
 
     fun endOuting() {
@@ -167,131 +160,129 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
         repo.endOuting()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(dest.title) },
-                navigationIcon = {
-                    if (!isTab) {
-                        IconButton(onClick = { dest = if (dest == Dest.LOG) Dest.SETUP else Dest.TODAY }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                },
-                actions = {
-                    if (isTab) {
-                        IconButton(onClick = { dest = Dest.SETUP }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Budget and setup")
-                        }
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            if (isTab) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = dest == Dest.TODAY,
-                        onClick = { dest = Dest.TODAY },
-                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text("Today") },
-                    )
-                    NavigationBarItem(
-                        selected = dest == Dest.ACTIVITY,
-                        onClick = { dest = Dest.ACTIVITY },
-                        icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-                        label = { Text("Activity") },
-                    )
-                    NavigationBarItem(
-                        selected = dest == Dest.INSIGHTS,
-                        onClick = { dest = Dest.INSIGHTS },
-                        icon = { Icon(Icons.Filled.Info, contentDescription = null) },
-                        label = { Text("Insights") },
-                    )
-                }
-            }
-        },
-        floatingActionButton = {
-            if (isTab) {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExtendedFloatingActionButton(
-                        onClick = {
-                            scanUpiCode(
-                                context = context,
-                                onLink = { payLink = it },
-                                onProblem = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
-                            )
-                        },
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) { Text("Scan and pay") }
-                    ExtendedFloatingActionButton(
-                        onClick = { addRequest.value = true },
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text("Add spend") },
-                    )
-                }
-            }
-        },
-    ) { padding ->
-        when (dest) {
-            Dest.TODAY -> TodayScreen(
-                ui = ui,
-                padding = padding,
-                listening = listening,
-                onStartOuting = { startOuting = true },
-                onEndOuting = { endOuting() },
-                onTopUp = { topUp = true },
-                onOpen = { dest = it },
-                onTxn = { detailId = it.id },
-            )
-            Dest.ACTIVITY -> ActivityScreen(ui, repo, padding) { detailId = it.id }
-            Dest.INSIGHTS -> InsightsScreen(ui, padding)
-            Dest.SETUP -> SetupScreen(
-                ui = ui,
-                repo = repo,
-                padding = padding,
-                listening = listening,
-                onSave = { c, p ->
-                    prefs.save(c, p)
-                    repo.configChanged()
-                    dest = Dest.TODAY
-                },
-                onOpenLog = { dest = Dest.LOG },
-            )
-            Dest.LOG -> CaptureLog(repo, padding)
-        }
+    fun scan() {
+        scanUpiCode(
+            context = context,
+            onLink = { payLink = it },
+            onProblem = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+        )
     }
 
-    if (addRequest.value) {
-        AddSheet(ui = ui, repo = repo, onDone = { addRequest.value = false })
-    }
-    payLink?.let { link ->
-        PaySheet(link, ui, repo) { payLink = null }
-    }
-    val detail = detailId?.let { ui.txn(it) }
-    if (detail != null) {
-        TxnSheet(detail, ui, repo) { detailId = null }
-    }
-    if (startOuting) {
-        StartOutingDialog(ui, onDismiss = { startOuting = false }) { name, cap ->
-            repo.startOuting(name, cap)
-            startOuting = false
+    PaceTheme(look) {
+        // Surface sets the default text colour for everything that is not inside a card.
+        Surface(Modifier.fillMaxSize(), color = look.bg, contentColor = look.label) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
+                when (dest) {
+                    Dest.TODAY -> TodayScreen(
+                        ui = ui,
+                        listening = listening,
+                        onScan = { scan() },
+                        onStartOuting = { startOuting = true },
+                        onEndOuting = { endOuting() },
+                        onTopUp = { topUp = true },
+                        onOpen = { dest = it },
+                        onTxn = { detailId = it.id },
+                    )
+                    Dest.ACTIVITY -> ActivityScreen(ui, repo) { detailId = it.id }
+                    Dest.INSIGHTS -> InsightsScreen(ui)
+                    Dest.SETTINGS -> SettingsScreen(
+                        ui = ui,
+                        repo = repo,
+                        look = look,
+                        listening = listening,
+                        onLook = { prefs.setLook(it) },
+                        onSave = { c, p ->
+                            prefs.save(c, p)
+                            repo.configChanged()
+                            Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                        },
+                        onOpenLog = { dest = Dest.LOG },
+                    )
+                    Dest.LOG -> CaptureLog(repo) { dest = Dest.SETTINGS }
+                }
+            }
+            if (dest != Dest.LOG) {
+                TabBar(dest = dest, onSelect = { dest = it }, onAdd = { addRequest.value = true })
+            }
+        }
+        }
+
+        if (addRequest.value) {
+            AddSheet(ui = ui, repo = repo, onDone = { addRequest.value = false })
+        }
+        payLink?.let { link ->
+            PaySheet(link, ui, repo) { payLink = null }
+        }
+        val detail = detailId?.let { ui.txn(it) }
+        if (detail != null) {
+            TxnSheet(detail, ui, repo) { detailId = null }
+        }
+        if (startOuting) {
+            StartOutingDialog(ui, onDismiss = { startOuting = false }) { name, cap ->
+                repo.startOuting(name, cap)
+                startOuting = false
+            }
+        }
+        if (topUp) {
+            TopUpDialog(onDismiss = { topUp = false }) { paise ->
+                repo.addTopUp(paise, "Top-up")
+                topUp = false
+            }
+        }
+        summary?.let { text ->
+            AlertDialog(
+                onDismissRequest = { summary = null },
+                title = { Text("Outing ended") },
+                text = { Text(text) },
+                confirmButton = { TextButton(onClick = { summary = null }) { Text("OK") } },
+            )
         }
     }
-    if (topUp) {
-        TopUpDialog(onDismiss = { topUp = false }) { paise ->
-            repo.addTopUp(paise, "Top-up")
-            topUp = false
+}
+
+/** iOS-style tab bar with the add button in the middle. */
+@Composable
+private fun TabBar(dest: Dest, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
+    val look = LocalLook.current
+    Surface(color = look.card, contentColor = look.label) {
+        Column {
+            HorizontalDivider(thickness = 0.5.dp, color = look.separator)
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().height(60.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TabItem("Today", Icons.Filled.Home, dest == Dest.TODAY, Modifier.weight(1f)) { onSelect(Dest.TODAY) }
+                TabItem("Activity", Icons.AutoMirrored.Filled.List, dest == Dest.ACTIVITY, Modifier.weight(1f)) { onSelect(Dest.ACTIVITY) }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(50.dp).clip(CircleShape).background(look.tint).clickable(onClick = onAdd),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Add spend", tint = look.onTint)
+                    }
+                }
+                TabItem("Insights", Icons.Filled.Info, dest == Dest.INSIGHTS, Modifier.weight(1f)) { onSelect(Dest.INSIGHTS) }
+                TabItem("Settings", Icons.Filled.Settings, dest == Dest.SETTINGS, Modifier.weight(1f)) { onSelect(Dest.SETTINGS) }
+            }
         }
     }
-    summary?.let { text ->
-        AlertDialog(
-            onDismissRequest = { summary = null },
-            title = { Text("Outing ended") },
-            text = { Text(text) },
-            confirmButton = { TextButton(onClick = { summary = null }) { Text("OK") } },
-        )
+}
+
+@Composable
+private fun TabItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val look = LocalLook.current
+    val color = if (selected) look.tint else look.secondary
+    Column(
+        modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick,
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = color)
+        Text(label, fontSize = 10.sp, color = color)
     }
 }
 

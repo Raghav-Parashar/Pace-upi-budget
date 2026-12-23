@@ -5,36 +5,58 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rags.pace.core.Config
+import com.rags.pace.core.GPayImport
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Profile
 import com.rags.pace.data.RawCapture
 import com.rags.pace.data.Repo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
-private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
+private fun Field(label: String, value: String, rupee: Boolean = true, number: Boolean = true, onChange: (String) -> Unit) {
+    val prefix: (@Composable () -> Unit)? = if (rupee) {
+        { Text("₹") }
+    } else {
+        null
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
-        prefix = { Text("₹") },
+        prefix = prefix,
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        shape = RoundedCornerShape(12.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text),
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -43,17 +65,58 @@ private fun NumberField(label: String, value: String, onChange: (String) -> Unit
 private fun paiseOrZero(text: String): Long? =
     if (text.isBlank()) 0L else text.trim().toBigDecimalOrNull()?.movePointRight(2)?.toLong()?.takeIf { it >= 0 }
 
+/** A small preview of a look: its gradient, its card and its tint. */
 @Composable
-fun SetupScreen(
+private fun LookSwatch(look: Look, selected: Boolean, onClick: () -> Unit) {
+    val current = LocalLook.current
+    Column(
+        Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(width = 78.dp, height = 104.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(look.bg)
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) current.tint else current.separator,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .padding(8.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Brush.linearGradient(listOf(look.heroA, look.heroB)))
+                )
+                Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(5.dp)).background(look.card))
+                Box(Modifier.width(34.dp).height(14.dp).clip(RoundedCornerShape(5.dp)).background(look.tint))
+            }
+        }
+        Text(
+            look.name,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) current.tint else current.label,
+        )
+    }
+}
+
+@Composable
+fun SettingsScreen(
     ui: Ui,
     repo: Repo,
-    padding: PaddingValues,
+    look: Look,
     listening: Boolean,
+    onLook: (String) -> Unit,
     onSave: (Config, Profile) -> Unit,
     onOpenLog: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val secondary = LocalLook.current.secondary
     val config = ui.config
     var budget by remember { mutableStateOf((config.budgetPaise / 100).toString()) }
     var daily by remember { mutableStateOf((config.dailyPaise / 100).toString()) }
@@ -62,6 +125,7 @@ fun SetupScreen(
     var startDay by remember { mutableStateOf(config.cycleStartDay.toString()) }
     var upiId by remember { mutableStateOf(ui.profile.upiId) }
     var upiName by remember { mutableStateOf(ui.profile.name) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
 
     val b = toPaise(budget)
     val d = paiseOrZero(daily)
@@ -71,16 +135,52 @@ fun SetupScreen(
     val draft = if (b != null && d != null && o != null && f != null && day != null) Config(b, d, o, f, day) else null
     val valid = draft != null && draft.valid
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull().orEmpty()
+                }
+                val entries = withContext(Dispatchers.Default) { GPayImport.parse(text) }
+                importMessage = if (entries.isEmpty()) {
+                    "No Google Pay payments were found in that file. Pick the file named My Activity from the Google Pay folder of your Takeout download."
+                } else {
+                    val result = repo.importGPay(entries)
+                    "Read ${entries.size} entries. Added ${result.added} payments, skipped ${result.duplicates} that were " +
+                        "already logged and ${result.incoming} that were money coming in."
+                }
+            }
+        }
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { SectionTitle("Monthly budget") }
-        item { NumberField("Total for the month", budget) { budget = it } }
-        item { NumberField("Daily living", daily) { daily = it } }
-        item { NumberField("Outings", outing) { outing = it } }
-        item { NumberField("Fixed costs: recharge, subscriptions (optional)", fixed) { fixed = it } }
+        item { LargeTitle("Settings") }
+
+        item {
+            GroupHeader("Look")
+            Group {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Looks.forEach { option ->
+                        LookSwatch(option, selected = option.id == look.id) { onLook(option.id) }
+                    }
+                }
+            }
+        }
+
+        item { GroupHeader("Monthly budget") }
+        item { Field("Total for the month", budget) { budget = it } }
+        item { Field("Daily living", daily) { daily = it } }
+        item { Field("Outings", outing) { outing = it } }
+        item { Field("Fixed costs: recharge, subscriptions (optional)", fixed) { fixed = it } }
         item {
             Text(
                 when {
@@ -90,118 +190,136 @@ fun SetupScreen(
                     else -> "Buffer: ${rupees(draft.bufferPaise)}, whatever is left over. " +
                         "A normal day's share works out to about ${rupees(draft.dailyPaise / 30)}."
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (draft != null && !draft.valid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                color = if (draft != null && !draft.valid) MaterialTheme.colorScheme.error else secondary,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        item {
-            OutlinedTextField(
-                value = startDay,
-                onValueChange = { startDay = it },
-                label = { Text("Month starts on day (1 to 28)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        item { Field("Month starts on day (1 to 28)", startDay, rupee = false) { startDay = it } }
 
-        item { SectionTitle("For split requests") }
-        item {
-            OutlinedTextField(
-                value = upiId,
-                onValueChange = { upiId = it },
-                label = { Text("Your UPI ID (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = upiName,
-                onValueChange = { upiName = it },
-                label = { Text("Your name as friends know it (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        item { GroupHeader("For split requests") }
+        item { Field("Your UPI ID (optional)", upiId, rupee = false, number = false) { upiId = it } }
+        item { Field("Your name as friends know it (optional)", upiName, rupee = false, number = false) { upiName = it } }
         item {
             Button(
                 enabled = valid,
                 onClick = { draft?.let { onSave(it, Profile(upiId.trim(), upiName.trim())) } },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save") }
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+            ) { Text("Save", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
 
-        item { HorizontalDivider() }
-        item { SectionTitle("Automatic capture") }
         item {
-            Text(
-                if (listening) "On. Pace reads payment notifications from Google Pay, Messages, Gmail and your bank app. " +
-                    "Personal messages and emails are never stored."
-                else "Off. Turn on notification access so Pace can log payments by itself. " +
-                    "If Android says the setting is restricted, open App info for Pace, tap the " +
-                    "three-dot menu, choose Allow restricted settings, then try again.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                }) { Text("Notification access") }
-                OutlinedButton(onClick = onOpenLog) { Text("Capture log") }
+            GroupHeader("Automatic capture")
+            Group {
+                NavRow(
+                    title = "Notification access",
+                    value = if (listening) "On" else "Off",
+                    danger = !listening,
+                ) { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                RowDivider()
+                NavRow(title = "Capture log", onClick = onOpenLog)
             }
-        }
-
-        item { HorizontalDivider() }
-        item { SectionTitle("Your data") }
-        item {
             Text(
-                "Everything stays on this phone. Export a copy as a spreadsheet-friendly CSV whenever you like.",
-                style = MaterialTheme.typography.bodyMedium,
+                if (listening) "Pace reads payment notifications from Google Pay, Messages, Gmail and your bank app. " +
+                    "Personal messages and emails are never stored."
+                else "If Android says the setting is restricted, open App info for Pace, tap the three-dot menu, " +
+                    "choose Allow restricted settings, then try again.",
+                fontSize = 13.sp,
+                color = secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
             )
         }
+
         item {
-            OutlinedButton(onClick = {
-                scope.launch { shareText(context, repo.exportCsv()) }
-            }) { Text("Export CSV") }
+            GroupHeader("Google Pay history")
+            Group {
+                NavRow(title = "Import from Google Takeout") {
+                    picker.launch(arrayOf("text/html", "application/json", "text/plain", "*/*"))
+                }
+            }
+            Text(
+                "Google Pay has no live connection for other apps. To bring in past payments: open takeout.google.com, " +
+                    "deselect all, select Google Pay, create the export, unzip it, then pick the My Activity file here. " +
+                    "Payments already logged are skipped.",
+                fontSize = 13.sp,
+                color = secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            )
         }
+
+        item {
+            GroupHeader("Your data")
+            Group {
+                NavRow(title = "Export as CSV") {
+                    scope.launch { shareText(context, repo.exportCsv()) }
+                }
+            }
+            Text(
+                "Everything stays on this phone. There is no account and no server.",
+                fontSize = 13.sp,
+                color = secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            )
+        }
+    }
+
+    importMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { importMessage = null },
+            title = { Text("Google Pay import") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { importMessage = null }) { Text("OK") } },
+        )
     }
 }
 
 @Composable
-fun CaptureLog(repo: Repo, padding: PaddingValues) {
+fun CaptureLog(repo: Repo, onBack: () -> Unit) {
     val context = LocalContext.current
+    val look = LocalLook.current
     val captures by repo.captures.collectAsState(initial = emptyList())
     val timeFormat = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Text(
-                "Every payment-like notification Pace saw, and what it did with it. " +
-                    "Copy this and share it to improve the parsers.",
-                style = MaterialTheme.typography.bodyMedium,
+                "‹ Settings",
+                fontSize = 17.sp,
+                color = look.tint,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(vertical = 8.dp, horizontal = 2.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = captures.isNotEmpty(), onClick = { copy(context, captures) }) { Text("Copy all") }
-                TextButton(enabled = captures.isNotEmpty(), onClick = { repo.clearCaptures() }) { Text("Clear") }
+            LargeTitle("Capture log")
+            Text(
+                "Every payment-like notification Pace saw, and what it did with it. Copy this and share it to improve the parsers.",
+                fontSize = 13.sp,
+                color = look.secondary,
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Copy all", filled = true) { if (captures.isNotEmpty()) copy(context, captures) }
+                PillButton("Clear") { repo.clearCaptures() }
             }
         }
-        if (captures.isEmpty()) item { Text("Nothing captured yet.") }
+        if (captures.isEmpty()) item { GroupHeader("Nothing captured yet") }
         items(captures, key = { it.id }) { c ->
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    "${timeFormat.format(Date(c.timeMillis))} · ${c.outcome}",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(c.pkg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (c.title.isNotBlank()) Text(c.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(c.text, style = MaterialTheme.typography.bodyMedium)
+            Group {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "${timeFormat.format(Date(c.timeMillis))} · ${c.outcome}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = look.tint,
+                    )
+                    Text(c.pkg, fontSize = 12.sp, color = look.secondary)
+                    if (c.title.isNotBlank()) Text(c.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(c.text, fontSize = 15.sp)
+                }
             }
-            HorizontalDivider()
         }
     }
 }

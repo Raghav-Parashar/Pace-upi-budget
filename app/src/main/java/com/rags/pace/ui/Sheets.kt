@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.rags.pace.core.Bucket
+import com.rags.pace.core.Category
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
 import com.rags.pace.data.Split
@@ -187,7 +188,7 @@ fun ImpactCard(ui: Ui, repo: Repo, mine: Long, each: Long, friends: Int, bucket:
 }
 
 /** Details of one entry: edit, move bucket, split, settle shares, delete. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -258,6 +259,22 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
             }
 
             if (!topUp) {
+                Text("Category", style = MaterialTheme.typography.labelLarge)
+                val current = ui.categoryOf(txn)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Category.entries.forEach { category ->
+                        FilterChip(
+                            selected = category == current,
+                            onClick = { repo.setCategory(txn, category.name) },
+                            label = { Text("${category.emoji} ${category.label}") },
+                        )
+                    }
+                }
+                Text(
+                    "Applies to every entry named ${txn.label}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text("Bucket", style = MaterialTheme.typography.labelLarge)
                 BucketChips(Bucket.of(txn.bucket), showFixed = ui.config.fixedPaise > 0) { repo.setBucket(txn, it) }
                 if (txn.payee.isNotBlank()) {
