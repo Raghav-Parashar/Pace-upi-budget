@@ -31,10 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rags.pace.core.Config
 import com.rags.pace.core.GPayImport
+import com.rags.pace.core.UpdateInfo
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Profile
 import com.rags.pace.data.RawCapture
 import com.rags.pace.data.Repo
+import com.rags.pace.data.Updater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,6 +112,8 @@ fun SettingsScreen(
     repo: Repo,
     look: Look,
     listening: Boolean,
+    update: UpdateInfo?,
+    onUpdate: (UpdateInfo?) -> Unit,
     onLook: (String) -> Unit,
     onSave: (Config, Profile) -> Unit,
     onOpenLog: () -> Unit,
@@ -161,6 +165,8 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { LargeTitle("Settings") }
+
+        item { UpdateSection(update, onUpdate) }
 
         item {
             GroupHeader("Look")
@@ -272,6 +278,79 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { importMessage = null }) { Text("OK") } },
         )
     }
+}
+
+/** Check for a newer build, download it and hand it to Android's installer. */
+@Composable
+private fun UpdateSection(update: UpdateInfo?, onUpdate: (UpdateInfo?) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val look = LocalLook.current
+    val installed = remember { Updater.installedName(context) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+
+    GroupHeader("App")
+    Group {
+        NavRow(title = "Check for updates", value = "v$installed") {
+            if (!busy) {
+                busy = true
+                status = "Checking…"
+                scope.launch {
+                    val result = Updater.check(context)
+                    busy = false
+                    if (result.isSuccess) {
+                        onUpdate(result.getOrNull())
+                        status = if (result.getOrNull() == null) "You have the latest version." else ""
+                    } else {
+                        status = "Could not check. Is the phone online?"
+                    }
+                }
+            }
+        }
+        if (update != null) {
+            RowDivider()
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Version ${update.versionName} is available", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                if (update.notes.isNotBlank()) Text(update.notes, fontSize = 14.sp, color = look.secondary)
+                val fraction = progress
+                if (fraction != null) {
+                    MiniBar(if (fraction < 0f) 0.5f else fraction, look.tint)
+                    Text(
+                        if (fraction < 0f) "Downloading…" else "Downloading… ${(fraction * 100).toInt()}%",
+                        fontSize = 13.sp,
+                        color = look.secondary,
+                    )
+                } else {
+                    PillButton("Download and install", Modifier.fillMaxWidth(), filled = true) {
+                        progress = 0f
+                        status = ""
+                        scope.launch {
+                            val result = Updater.download(context) { progress = it }
+                            progress = null
+                            val file = result.getOrNull()
+                            if (file != null) {
+                                runCatching { Updater.install(context, file) }
+                                    .onFailure { status = "Could not open the installer." }
+                            } else {
+                                status = "Download failed. Check the connection and try again."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (status.isNotBlank()) {
+        Text(status, fontSize = 13.sp, color = look.secondary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
+    }
+    Text(
+        "Android asks you to confirm each install. The first time, it also asks you to allow Pace to install apps.",
+        fontSize = 13.sp,
+        color = look.secondary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+    )
 }
 
 @Composable

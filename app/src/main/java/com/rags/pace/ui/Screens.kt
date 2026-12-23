@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.Category
+import com.rags.pace.core.UpdateInfo
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
 import com.rags.pace.data.Txn
@@ -36,6 +37,7 @@ private val screenPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp
 fun TodayScreen(
     ui: Ui,
     listening: Boolean,
+    update: UpdateInfo?,
     onScan: () -> Unit,
     onStartOuting: () -> Unit,
     onEndOuting: () -> Unit,
@@ -189,9 +191,16 @@ fun TodayScreen(
             }
         }
 
-        if (ui.openSplits.isNotEmpty() || !listening) {
+        if (ui.openSplits.isNotEmpty() || !listening || update != null) {
             item(key = "alerts") {
                 Group {
+                    if (update != null) {
+                        NavRow(
+                            title = "Update available",
+                            detail = "Version ${update.versionName} is ready to install.",
+                        ) { onOpen(Dest.SETTINGS) }
+                        if (ui.openSplits.isNotEmpty() || !listening) RowDivider()
+                    }
                     if (ui.openSplits.isNotEmpty()) {
                         NavRow(
                             title = "${rupees(ui.owedPaise)} owed to you",

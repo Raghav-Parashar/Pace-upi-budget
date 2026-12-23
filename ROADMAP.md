@@ -23,7 +23,12 @@ result. Remembered bucket per payee, entry editing, exact split shares.
 - Where-it-went ring chart, category breakdown, search and category filter.
 - Google Pay history import from a Google Takeout export.
 
-## v3.1 Capture tuned to the real messages
+## v3.1 In-app updates (shipped)
+
+Pace checks its GitHub release on start, shows "Update available" on Today, and
+downloads and installs the new build from Settings.
+
+## v3.2 Capture tuned to the real messages
 
 Needs the capture log from a week of use.
 

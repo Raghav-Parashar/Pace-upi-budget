@@ -40,6 +40,7 @@ import com.rags.pace.core.Categorizer
 import com.rags.pace.core.Category
 import com.rags.pace.core.Config
 import com.rags.pace.core.Snapshot
+import com.rags.pace.core.UpdateInfo
 import com.rags.pace.core.UpiLink
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Outing
@@ -48,6 +49,7 @@ import com.rags.pace.data.Profile
 import com.rags.pace.data.Repo
 import com.rags.pace.data.Split
 import com.rags.pace.data.Txn
+import com.rags.pace.data.Updater
 import com.rags.pace.data.localDate
 import com.rags.pace.data.spends
 import java.time.LocalDate
@@ -144,6 +146,10 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     var topUp by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<String?>(null) }
     var payLink by remember { mutableStateOf<UpiLink?>(null) }
+    var update by remember { mutableStateOf<UpdateInfo?>(null) }
+
+    // One small request per app start. Offline simply means no answer.
+    LaunchedEffect(Unit) { update = Updater.check(context).getOrNull() }
     val listening = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
     BackHandler(enabled = dest != Dest.TODAY) {
@@ -177,6 +183,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
                     Dest.TODAY -> TodayScreen(
                         ui = ui,
                         listening = listening,
+                        update = update,
                         onScan = { scan() },
                         onStartOuting = { startOuting = true },
                         onEndOuting = { endOuting() },
@@ -191,6 +198,8 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
                         repo = repo,
                         look = look,
                         listening = listening,
+                        update = update,
+                        onUpdate = { update = it },
                         onLook = { prefs.setLook(it) },
                         onSave = { c, p ->
                             prefs.save(c, p)
