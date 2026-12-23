@@ -45,6 +45,8 @@ object Notifier {
     const val ACTION_BUCKET = "com.rags.pace.SET_BUCKET"
     const val ACTION_TOPUP = "com.rags.pace.TOPUP"
     const val ACTION_END_OUTING = "com.rags.pace.END_OUTING"
+    const val ACTION_START_OUTING = "com.rags.pace.START_OUTING"
+    private const val SUGGEST_ID = 9003
     const val EXTRA_TXN = "txn"
     const val EXTRA_BUCKET = "bucket"
     const val EXTRA_PAISE = "paise"
@@ -144,6 +146,28 @@ object Notifier {
         post(context, OUTING_ID, notification)
     }
 
+    /** Several payments close together: offer to treat them as an outing. */
+    fun outingSuggestion(context: Context, spentPaise: Long, count: Int) {
+        if (!allowed(context)) return
+        channel(context, PAYMENTS, "Payments", NotificationManager.IMPORTANCE_DEFAULT)
+        val intent = Intent(ACTION_START_OUTING).putExtra(EXTRA_NOTIFICATION, SUGGEST_ID)
+        val notification = NotificationCompat.Builder(context, PAYMENTS)
+            .setSmallIcon(R.drawable.ic_pace)
+            .setContentTitle("Out somewhere?")
+            .setContentText("$count payments, ${rupees(spentPaise)} in the last few hours. Count them as an outing?")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$count payments, ${rupees(spentPaise)} in the last few hours. Starting an outing moves them to the " +
+                        "Outing bucket and tracks the rest against a cap."
+                )
+            )
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .addAction(0, "Start outing", action(context, SUGGEST_ID, intent))
+            .build()
+        post(context, SUGGEST_ID, notification)
+    }
+
     fun cancelOuting(context: Context) = NotificationManagerCompat.from(context).cancel(OUTING_ID)
 
     /** Money arrived that matches no open split: ask whether it is extra budget. */
@@ -201,6 +225,7 @@ class ActionReceiver : BroadcastReceiver() {
                 if (paise > 0) repo.addTopUp(paise, "Money received")
             }
             Notifier.ACTION_END_OUTING -> repo.endOuting()
+            Notifier.ACTION_START_OUTING -> repo.startOutingFromRecent()
         }
         val id = intent.getIntExtra(Notifier.EXTRA_NOTIFICATION, 0)
         if (id != 0) NotificationManagerCompat.from(context).cancel(id)

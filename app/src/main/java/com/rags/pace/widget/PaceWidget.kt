@@ -3,6 +3,7 @@ package com.rags.pace.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -27,10 +28,13 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import com.rags.pace.core.rupees
+import com.rags.pace.data.Prefs
 import com.rags.pace.data.Repo
 import com.rags.pace.data.WidgetState
 import com.rags.pace.ui.MainActivity
+import com.rags.pace.ui.lookOf
 
 /**
  * Home-screen widget. Normally shows what is safe to spend today; during an outing
@@ -48,6 +52,8 @@ class PaceWidget : GlanceAppWidget() {
 @Composable
 private fun WidgetContent(state: WidgetState) {
     val context = LocalContext.current
+    // The widget wears the look chosen in the app.
+    val look = lookOf(Prefs.get(context).look.value)
     val s = state.snapshot
     val openAdd = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -77,7 +83,7 @@ private fun WidgetContent(state: WidgetState) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(GlanceTheme.colors.widgetBackground)
+            .background(look.card)
             .cornerRadius(24.dp)
             .padding(14.dp)
             .clickable(actionStartActivity(openAdd)),
@@ -85,13 +91,13 @@ private fun WidgetContent(state: WidgetState) {
     ) {
         Text(
             text = label,
-            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+            style = TextStyle(color = ColorProvider(look.secondary), fontSize = 12.sp),
             maxLines = 1,
         )
         Text(
             text = amount,
             style = TextStyle(
-                color = if (over) GlanceTheme.colors.error else GlanceTheme.colors.onSurface,
+                color = ColorProvider(if (over) Color(0xFFFF453A) else look.label),
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
             ),
@@ -101,13 +107,13 @@ private fun WidgetContent(state: WidgetState) {
         LinearProgressIndicator(
             progress = progress.coerceIn(0f, 1f),
             modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-            color = if (over) GlanceTheme.colors.error else GlanceTheme.colors.primary,
-            backgroundColor = GlanceTheme.colors.surfaceVariant,
+            color = ColorProvider(if (over) Color(0xFFFF453A) else look.tint),
+            backgroundColor = ColorProvider(look.track),
         )
         Spacer(GlanceModifier.height(4.dp))
         Text(
             text = footer,
-            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+            style = TextStyle(color = ColorProvider(look.secondary), fontSize = 12.sp),
             maxLines = 1,
         )
     }

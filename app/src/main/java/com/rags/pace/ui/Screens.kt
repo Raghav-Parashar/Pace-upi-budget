@@ -430,6 +430,11 @@ fun InsightsScreen(ui: Ui, onApplySplit: (Config) -> Unit) {
     ) {
         item { LargeTitle("Insights", "Day ${s.dayNumber} of ${s.totalDays}") }
 
+        item { AskCard(ui) }
+        if (ui.forecast != null) {
+            item { ForecastCard(ui) }
+        }
+
         item {
             GroupHeader("Where it went")
             PaceCard {

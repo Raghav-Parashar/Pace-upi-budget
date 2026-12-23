@@ -47,13 +47,15 @@ Needs the capture log from a week of use.
 Still open from this theme: importing the PDF statement from Google Pay's "Get
 statement" and bank statements.
 
-## v5 Intelligence on the phone
+## v5 Intelligence on the phone (shipped)
 
-- Learns categories and buckets for new payees from similar names.
-- Notices an outing starting and offers to start outing mode.
-- Forecast for the rest of the month as a range.
-- Ask in plain words: "how much did I spend on food this week?"
-- Widgets in every look, plus a lock-screen glance.
+- A new payee takes the category you gave a payee with a similar name.
+- A cluster of payments in a few hours prompts "Out somewhere?" and one tap starts
+  an outing that includes them.
+- Forecast of where Daily money will end the cycle, as a range.
+- Ask in plain words on the Insights tab: totals, counts, biggest and averages by
+  category, payee and period. Answered on the phone.
+- The home-screen widget wears the selected look.
 
 ## v6 Together
 
@@ -74,6 +76,5 @@ Needs a small server, so it comes after everything local is solid.
 
 - Nothing has been confirmed on a real device yet: capture, scan and pay, and the
   layout all need a first run.
-- The widget follows the system colours, not the selected look.
 - Splits are per bill; there are no running balances per friend.
 - Looks change colour only. Icons and fonts are the same in every look.

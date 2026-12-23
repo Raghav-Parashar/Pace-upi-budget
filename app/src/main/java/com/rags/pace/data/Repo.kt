@@ -10,6 +10,7 @@ import com.rags.pace.core.Categorizer
 import com.rags.pace.core.Category
 import com.rags.pace.core.Planned
 import com.rags.pace.core.Plans
+import com.rags.pace.core.Smart
 import com.rags.pace.core.rupees
 import com.rags.pace.core.Config
 import com.rags.pace.core.Credit
@@ -109,6 +110,10 @@ class Prefs private constructor(context: Context) {
         limitState.value = updated
     }
 
+    fun outingPromptTime(): Long = sp.getLong("outingPrompt", 0L)
+
+    fun setOutingPromptTime(time: Long) = sp.edit().putLong("outingPrompt", time).apply()
+
     fun setBaseline(paise: Long, time: Long) {
         sp.edit().putLong("balPaise", paise).putLong("balTime", time).apply()
         baselineState.value = paise to time
@@ -198,9 +203,11 @@ class Prefs private constructor(context: Context) {
     }
 }
 
-/** The user's own choice for this payee if there is one, otherwise a guess from the name. */
+/** The user's own choice for this payee, else one learned from a similar payee, else a guess from the name. */
 fun categoryFor(txn: Txn, overrides: Map<String, String>): Category =
-    Category.of(overrides[txn.label.lowercase()]) ?: Categorizer.guess("${txn.payee} ${txn.note}")
+    Category.of(overrides[txn.label.lowercase()])
+        ?: Category.of(Smart.similarCategory(txn.label, overrides))
+        ?: Categorizer.guess("${txn.payee} ${txn.note}")
 
 fun Txn.localDate(): LocalDate =
     Instant.ofEpochMilli(timeMillis).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -370,6 +377,36 @@ class Repo private constructor(private val app: Context) {
     fun startOuting(name: String, capPaise: Long) = scope.launch {
         dao.activeOuting()?.let { dao.updateOuting(it.copy(endMillis = System.currentTimeMillis())) }
         dao.insertOuting(Outing(name = name, capPaise = capPaise, startMillis = System.currentTimeMillis()))
+        afterChange(null)
+    }
+
+    private fun recentLoose(all: List<Txn>, now: Long): List<Txn> =
+        all.filter { it.kind == Txn.KIND_SPEND && it.outingId == null && it.timeMillis >= now - OUTING_WINDOW }
+
+    /** After a captured payment: if the last few hours look like an outing, offer to start one. */
+    private suspend fun maybeSuggestOuting() {
+        if (dao.activeOuting() != null) return
+        val now = System.currentTimeMillis()
+        if (now - prefs.outingPromptTime() < 2 * OUTING_WINDOW) return
+        val all = dao.allTxns()
+        val recent = recentLoose(all, now)
+        val normalDay = prefs.config.value.dailyPaise / snapshotOf(prefs.config.value, all).totalDays
+        if (Smart.looksLikeOuting(recent.map { it.sharePaise }, normalDay)) {
+            prefs.setOutingPromptTime(now)
+            Notifier.outingSuggestion(app, recent.sumOf { it.sharePaise }, recent.size)
+        }
+    }
+
+    /** Starts an outing that began with the payments of the last few hours, moving them into it. */
+    fun startOutingFromRecent() = scope.launch {
+        if (dao.activeOuting() != null) return@launch
+        val all = dao.allTxns()
+        val recent = recentLoose(all, System.currentTimeMillis())
+        if (recent.isEmpty()) return@launch
+        val spent = recent.sumOf { it.sharePaise }
+        val cap = maxOf(snapshotOf(prefs.config.value, all).outingLeftPaise, spent)
+        val id = dao.insertOuting(Outing(name = "Outing", capPaise = cap, startMillis = recent.minOf { it.timeMillis }))
+        recent.forEach { dao.updateTxn(it.copy(bucket = Bucket.OUTING.name, outingId = id)) }
         afterChange(null)
     }
 
@@ -599,6 +636,7 @@ class Repo private constructor(private val app: Context) {
                     outingId = outing?.id,
                 )
                 afterChange(txn.copy(id = dao.insertTxn(txn)))
+                maybeSuggestOuting()
                 "added to ${Bucket.of(bucket).label}"
             }
         }
@@ -615,6 +653,7 @@ class Repo private constructor(private val app: Context) {
     companion object {
         private const val DEDUPE_WINDOW = 15 * 60_000L
         private const val IMPORT_WINDOW = 5 * 60_000L
+        private const val OUTING_WINDOW = 3 * 60 * 60_000L
 
         @Volatile private var instance: Repo? = null
         fun get(context: Context): Repo =

@@ -43,6 +43,8 @@ import com.rags.pace.core.PlannedStatus
 import com.rags.pace.core.Plans
 import com.rags.pace.core.Spend
 import com.rags.pace.core.Config
+import com.rags.pace.core.Forecast
+import com.rags.pace.core.Smart
 import com.rags.pace.core.Snapshot
 import com.rags.pace.core.UpdateInfo
 import com.rags.pace.core.UpiLink
@@ -128,6 +130,17 @@ data class Ui(
     val previousSpends: List<Spend> = txns.spends().filter {
         !it.date.isBefore(snap.cycleStart.minusMonths(1)) && it.date.isBefore(snap.cycleStart)
     }
+
+    /** Daily-bucket spending on each day of the cycle so far, then the projected range. */
+    val forecast: Forecast? = Smart.forecast(
+        snap.dailyLeftPaise,
+        snap.daysLeft - 1,
+        (0 until snap.dayNumber).map { n ->
+            val date = snap.cycleStart.plusDays(n.toLong())
+            cycleTxns.filter { it.kind == Txn.KIND_SPEND && it.bucket == Bucket.DAILY.name && it.localDate() == date }
+                .sumOf { it.sharePaise }
+        },
+    )
 
     fun spentIn(category: Category): Long =
         cycleTxns.filter { it.kind == Txn.KIND_SPEND && categoryOf(it) == category }.sumOf { it.sharePaise }
@@ -231,7 +244,10 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
                         update = update,
                         baseline = baseline,
                         onUpdate = { update = it },
-                        onLook = { prefs.setLook(it) },
+                        onLook = {
+                            prefs.setLook(it)
+                            repo.configChanged() // redraws the widget in the new look
+                        },
                         onSave = { c, p ->
                             prefs.save(c, p)
                             repo.configChanged()
