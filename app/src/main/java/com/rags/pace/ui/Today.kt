@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -81,10 +83,21 @@ fun TodayScreen(
     val facts = remember(ui.snap) { Facts(ui) }
     val date = remember(ui.today) { ui.today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 132.dp)) {
+    // In the Tank layout the liquid runs to the bottom of the screen, so everything below
+    // the surface is drawn on it, in the liquid's own ink.
+    val tank = style == TodayStyle.TANK
+    val liquid = if (facts.over) look.warn else look.tint
+    val ink = if (facts.over) look.onWarn else look.onTint
+    val below = if (!tank) look else look.copy(
+        bg = liquid, card = ink.copy(alpha = 0.10f), track = ink.copy(alpha = 0.16f), idle = ink.copy(alpha = 0.26f),
+        label = ink, secondary = ink.copy(alpha = 0.76f), soft = ink.copy(alpha = 0.9f),
+        tint = ink, onTint = liquid, tintText = ink, warn = ink, onWarn = liquid,
+    )
+
+    LazyColumn(Modifier.fillMaxSize().background(if (tank) liquid else look.bg), contentPadding = PaddingValues(bottom = 132.dp)) {
         item(key = "top") {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = side).padding(top = 8.dp).height(44.dp),
+                Modifier.fillMaxWidth().background(look.bg).padding(horizontal = side).padding(top = 8.dp).height(52.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(date, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = look.secondary, modifier = Modifier.weight(1f))
@@ -101,6 +114,7 @@ fun TodayScreen(
             }
         }
         item(key = "rest") {
+            CompositionLocalProvider(LocalLook provides below, LocalContentColor provides below.label) {
             Column(Modifier.padding(horizontal = side).padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ui.active?.let { outing ->
                     val spent = ui.outingSpent(outing)
@@ -109,7 +123,7 @@ fun TodayScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("OUTING IN PROGRESS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = look.tintText)
+                                    Text("OUTING IN PROGRESS", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = below.tintText)
                                     Text(outing.name, fontFamily = Grotesk, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 PillButton("End", filled = true, onClick = onEndOuting)
@@ -119,16 +133,16 @@ fun TodayScreen(
                                 if (left >= 0) "${rupees(spent)} spent, ${rupees(left)} left of ${rupees(outing.capPaise)}"
                                 else "${rupees(spent)} spent, ${rupees(-left)} over the ${rupees(outing.capPaise)} cap",
                                 fontSize = 14.sp,
-                                color = if (left >= 0) look.secondary else look.warn,
+                                color = if (left >= 0) below.secondary else below.warn,
                             )
                         }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("Scan and pay", Modifier.weight(1f), onClick = onScan)
-                    if (ui.active == null) PillButton("Start outing", Modifier.weight(1f), onClick = onStartOuting)
-                    PillButton("Top-up", Modifier.weight(1f), onClick = onTopUp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionTile(PaceIcons.Scan, "Scan & pay", Modifier.weight(1f), strong = true, onClick = onScan)
+                    if (ui.active == null) ActionTile(PaceIcons.Pin, "Outing", Modifier.weight(1f), onClick = onStartOuting)
+                    ActionTile(PaceIcons.TopUp, "Top up", Modifier.weight(1f), onClick = onTopUp)
                 }
 
                 if (ui.plannedStatus.any { !it.paid }) UpcomingGroup(ui, repo)
@@ -159,7 +173,7 @@ fun TodayScreen(
                         Text(
                             "See all",
                             fontSize = 14.sp,
-                            color = look.secondary,
+                            color = below.secondary,
                             modifier = Modifier.pressable { onOpen(Dest.ACTIVITY) }.padding(vertical = 12.dp),
                         )
                     }
@@ -170,8 +184,9 @@ fun TodayScreen(
                         }
                     }
                 } else {
-                    Text("Nothing logged this month yet. Tap + to add your first spend.", fontSize = 14.sp, color = look.secondary)
+                    Text("Nothing logged this month yet. Tap + to add your first spend.", fontSize = 14.sp, color = below.secondary)
                 }
+            }
             }
         }
     }
@@ -211,12 +226,13 @@ private fun TankHero(ui: Ui, f: Facts) {
         label = "phase",
     )
     Column {
-        Column(Modifier.padding(horizontal = side).padding(top = 22.dp)) {
+        Column(Modifier.fillMaxWidth().background(look.bg).padding(horizontal = side).padding(top = 14.dp)) {
             Text("Spent so far today", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = look.secondary)
             Text(rolling(f.s.spentTodayPaise), fontFamily = Bricolage, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
         }
-        Spacer(Modifier.height(drop + 6.dp))
+        Spacer(Modifier.fillMaxWidth().height(drop + 6.dp).background(look.bg))
         Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+            drawRect(look.bg)
             val path = Path()
             path.moveTo(0f, size.height)
             var x = 0f
@@ -230,12 +246,12 @@ private fun TankHero(ui: Ui, f: Facts) {
             drawPath(path, liquid)
         }
         Column(
-            Modifier.fillMaxWidth().background(liquid).padding(horizontal = side).padding(top = 12.dp, bottom = 26.dp),
+            Modifier.fillMaxWidth().background(liquid).padding(horizontal = side).padding(top = 12.dp, bottom = 4.dp),
         ) {
             Text(f.headline, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = on)
             Money(rolling(f.safe), 116, Bricolage, on, weight = FontWeight.ExtraBold)
             Text("of ${rupees(f.s.todayAllowancePaise)}. ${f.next}.", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = on)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
             Row {
                 Text(f.month.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = on, modifier = Modifier.weight(1f))
                 Text("${f.pace} of pace".uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = on)
@@ -244,7 +260,7 @@ private fun TankHero(ui: Ui, f: Facts) {
             Ribbon(
                 ui.days,
                 normal = on.copy(alpha = 0.82f), over = look.label, zero = on.copy(alpha = 0.24f),
-                today = on, future = on.copy(alpha = 0.14f), height = 44.dp,
+                today = on, future = on.copy(alpha = 0.14f), height = 36.dp,
             )
             Spacer(Modifier.height(20.dp))
             StatPair(ui, on.copy(alpha = 0.10f), on, on.copy(alpha = 0.78f), Bricolage)

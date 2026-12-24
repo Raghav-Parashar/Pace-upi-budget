@@ -91,10 +91,13 @@ fun UpcomingGroup(ui: Ui, repo: Repo) {
                             else -> "Due ${status.due.short()}, in ${status.daysUntil} days"
                         },
                         fontSize = 13.sp,
-                        color = if (late || status.daysUntil <= 1) MaterialTheme.colorScheme.error else look.secondary,
+                        color = if (late || status.daysUntil <= 1) look.warn else look.secondary,
                     )
                 }
-                TextButton(onClick = { repo.markPlannedPaid(status.item) }) { Text("Paid", fontWeight = FontWeight.SemiBold) }
+                Text(
+                    "Paid", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = look.label,
+                    modifier = Modifier.pressable { repo.markPlannedPaid(status.item) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                )
             }
         }
     }

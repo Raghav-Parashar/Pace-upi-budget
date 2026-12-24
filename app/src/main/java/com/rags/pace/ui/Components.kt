@@ -59,6 +59,8 @@ object PaceIcons {
     val Chevron = line("M9 5l7 7-7 7", width = 2f)
     val Search = line("M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0", "M16 16l4 4", width = 2f)
     val Check = line("M5 12.5l4.5 4.5L19 7.5", width = 2.4f)
+    val Pin = line("M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z", "M9.8 10.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0", width = 1.8f)
+    val TopUp = line("M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14", width = 2f)
     val Erase = line("M9 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5-6z", "M12 10l4 4M16 10l-4 4", width = 1.8f)
 }
 
@@ -325,6 +327,27 @@ fun Money(
             letterSpacing = (-size * 0.035f).sp,
             color = color,
             maxLines = 1,
+        )
+    }
+}
+
+/** A square action: icon above a short label. Three of these sit side by side without truncating. */
+@Composable
+fun ActionTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, strong: Boolean = false, onClick: () -> Unit) {
+    val look = LocalLook.current
+    Column(
+        modifier
+            .height(84.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (strong) look.tint else look.card)
+            .pressable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Icon(icon, contentDescription = null, tint = if (strong) look.onTint else look.label, modifier = Modifier.size(22.dp))
+        Text(
+            label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+            color = if (strong) look.onTint else look.label,
         )
     }
 }
