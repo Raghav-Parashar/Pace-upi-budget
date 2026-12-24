@@ -24,6 +24,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import com.rags.pace.core.Ask
+import com.rags.pace.core.AskItem
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.Category
 import com.rags.pace.core.Config
@@ -137,6 +148,65 @@ fun ActivityScreen(ui: Ui, repo: Repo, onTxn: (Txn) -> Unit) {
     }
 }
 
+/** Ask about spending in plain words. Answered on the phone, from the logged entries. */
+@Composable
+private fun AskPill(ui: Ui) {
+    val look = LocalLook.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var question by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val items = remember(ui.txns, ui.categories) {
+        ui.txns.filter { it.kind == Txn.KIND_SPEND }.map { AskItem(it.localDate(), it.sharePaise, ui.categoryOf(it), it.label) }
+    }
+    fun ask(text: String) {
+        question = text
+        if (text.isNotBlank()) answer = Ask.answer(text, items, ui.today)
+        keyboard?.hide()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(look.card).padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(PaceIcons.Spark, contentDescription = null, tint = look.tintText, modifier = Modifier.size(18.dp))
+            Box(Modifier.weight(1f)) {
+                if (question.isEmpty()) Text("How much on food this week?", fontSize = 16.sp, color = look.secondary)
+                BasicTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = look.label, fontSize = 16.sp),
+                    cursorBrush = SolidColor(look.tintText),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { ask(question) }),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                )
+            }
+        }
+        if (focused && answer.isBlank()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Food this week", "Biggest spend this month", "Average a day last 7 days", "Travel this month").forEach { example ->
+                    Pill(example, false) { ask(example) }
+                }
+            }
+        }
+        if (answer.isNotBlank()) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(look.card).padding(start = 18.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(answer, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Icon(
+                    PaceIcons.Close, contentDescription = "Clear answer", tint = look.secondary,
+                    modifier = Modifier.pressable { answer = ""; question = "" }.padding(14.dp).size(16.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun InsightsScreen(ui: Ui, onApplySplit: (Config) -> Unit) {
     val look = LocalLook.current
@@ -148,62 +218,111 @@ fun InsightsScreen(ui: Ui, onApplySplit: (Config) -> Unit) {
         .map { (category, list) -> category to list.sumOf { it.sharePaise } }
         .sortedByDescending { it.second }
     val total = s.spentTotalPaise.coerceAtLeast(1)
-    val swatches = listOf(look.tint, look.accent, look.third, look.label, look.secondary, look.idle)
+    val swatches = listOf(look.tint, look.label, look.accent, look.third, look.secondary, look.idle)
     fun colourOf(index: Int): Color = swatches[index.coerceAtMost(swatches.lastIndex)]
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { LargeTitle("Insights", "Day ${s.dayNumber} of ${s.totalDays}") }
+        item { LargeTitle("Insights") }
+        item { AskPill(ui) }
 
         item {
+            Spacer(Modifier.height(6.dp))
             Text("Spent this month", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = look.secondary)
-            Money(rolling(s.spentTotalPaise), 64, Grotesk, look.label, signColor = look.secondary)
-            Text(
-                "of ${rupees(s.budgetPaise)}. ${rupees(s.spentTotalPaise / s.dayNumber.coerceAtLeast(1))} a day on average, $noSpendDays no-spend days.",
-                fontSize = 14.sp, color = look.secondary,
-            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Money(rolling(s.spentTotalPaise), 60, Grotesk, look.label, signColor = look.label, modifier = Modifier.weight(1f))
+                Text("of ${rupees(s.budgetPaise)}", fontSize = 15.sp, color = look.secondary, modifier = Modifier.padding(bottom = 12.dp))
+            }
         }
 
         if (byCategory.isNotEmpty()) {
             item {
                 val grow = growIn()
-                Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(14.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(14.dp)) {
                     val gap = 3.dp.toPx()
+                    val room = size.width - gap * (byCategory.size - 1)
                     var x = 0f
                     byCategory.forEachIndexed { index, (_, paise) ->
-                        val w = ((size.width * grow) * paise / total - gap).coerceAtLeast(2.dp.toPx())
-                        drawRoundRect(colourOf(index), Offset(x, 0f), Size(w, size.height), CornerRadius(4.dp.toPx()))
+                        val w = (room * grow * paise / total).coerceAtLeast(3.dp.toPx())
+                        drawRoundRect(colourOf(index), Offset(x, 0f), Size(w, size.height), CornerRadius(5.dp.toPx()))
                         x += w + gap
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                byCategory.forEachIndexed { index, (category, paise) ->
-                    if (index > 0) RowDivider(inset = 0)
-                    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(12.dp).clip(RoundedCornerShape(4.dp)).background(colourOf(index)))
-                        Text(category.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text("${paise * 100 / total}%", fontSize = 14.sp, color = look.secondary)
-                        Text(rupees(paise), fontFamily = Grotesk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                byCategory.forEach { (category, paise) ->
+                    val index = byCategory.indexOfFirst { it.first == category }
+                    Row(Modifier.padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(colourOf(index)))
+                        Text(category.label, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(start = 14.dp))
+                        Text("${paise * 100 / total}%", fontSize = 15.sp, color = look.secondary)
+                        Text(
+                            rupees(paise), fontFamily = Grotesk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 84.dp),
+                        )
                     }
+                    RowDivider(inset = 0)
                 }
             }
         } else {
-            item { Text("Nothing spent yet this month.", fontSize = 15.sp, color = look.secondary) }
+            item { Text("Nothing spent yet this month. Categories appear here after your first spend.", fontSize = 15.sp, color = look.secondary) }
         }
 
         item {
-            GroupHeader("Last 14 days")
-            PaceCard {
-                DayBars(days, ui.normalDayPaise)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "The dashed line is a normal day's share, ${rupees(ui.normalDayPaise)}. Days above it are marked.",
-                    fontSize = 13.sp, color = look.secondary,
-                )
+            Row(Modifier.padding(top = 12.dp, bottom = 12.dp)) {
+                Text("LAST 14 DAYS", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = look.secondary, modifier = Modifier.weight(1f))
+                Text("${rupees(ui.normalDayPaise)} A DAY IS NORMAL", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = look.secondary)
+            }
+            DayBars(days, ui.normalDayPaise)
+        }
+
+        ui.forecast?.let { forecast ->
+            item {
+                val low = forecast.lowPaise
+                val high = forecast.highPaise
+                val mark = SpanStyle(color = if (high < 0) look.warn else look.tintText, fontWeight = FontWeight.SemiBold)
+                val text = buildAnnotatedString {
+                    when {
+                        low >= 0 -> {
+                            append("On course to end the month with ")
+                            withStyle(mark) { append("${rupees(low)} to ${rupees(high)}") }
+                            append(" of daily money left.")
+                        }
+                        high < 0 -> {
+                            append("On course to run short by ")
+                            withStyle(mark) { append("${rupees(-high)} to ${rupees(-low)}") }
+                            append(" of daily money.")
+                        }
+                        else -> {
+                            append("Could go either way: from ")
+                            withStyle(SpanStyle(color = look.warn, fontWeight = FontWeight.SemiBold)) { append("${rupees(-low)} short") }
+                            append(" to ")
+                            withStyle(mark) { append("${rupees(high)} left") }
+                            append(".")
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(look.card).padding(horizontal = 18.dp, vertical = 16.dp)) {
+                    Text("Forecast", fontSize = 14.sp, color = look.secondary)
+                    Spacer(Modifier.height(4.dp))
+                    Text(text, fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
 
-        if (ui.forecast != null) item { ForecastCard(ui) }
-        item { AskCard(ui) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    rupees(s.spentTotalPaise / s.dayNumber.coerceAtLeast(1)) to "average a day",
+                    noSpendDays.toString() to "no-spend days",
+                    ui.streak.toString() to "day streak",
+                ).forEach { (value, label) ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(look.card).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Text(value, fontFamily = Grotesk, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(label, fontSize = 12.sp, color = look.secondary, maxLines = 1)
+                    }
+                }
+            }
+        }
+
         if (ui.limits.isNotEmpty()) item { LimitsCard(ui) }
         if (ui.previousSpends.isNotEmpty()) item { ReviewCard(ui, onApplySplit) }
 

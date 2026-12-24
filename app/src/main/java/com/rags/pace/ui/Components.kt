@@ -61,6 +61,7 @@ object PaceIcons {
     val Check = line("M5 12.5l4.5 4.5L19 7.5", width = 2.4f)
     val Pin = line("M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z", "M9.8 10.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0", width = 1.8f)
     val TopUp = line("M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14", width = 2f)
+    val Spark = line("M12 4c.6 4.4 3.6 7.4 8 8c-4.4.6-7.4 3.6-8 8c-.6-4.4-3.6-7.4-8-8c4.4-.6 7.4-3.6 8-8z", width = 1.8f)
     val Erase = line("M9 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5-6z", "M12 10l4 4M16 10l-4 4", width = 1.8f)
 }
 
@@ -275,7 +276,7 @@ fun DayBars(days: List<DayTotal>, linePaise: Long, modifier: Modifier = Modifier
     val look = LocalLook.current
     val grow = growIn()
     val max = maxOf(days.maxOfOrNull { it.paise } ?: 0L, linePaise, 1L).toFloat()
-    Canvas(modifier.fillMaxWidth().height(72.dp)) {
+    Canvas(modifier.fillMaxWidth().height(96.dp)) {
         val gap = 6.dp.toPx()
         val width = (size.width - gap * (days.size - 1)) / days.size.coerceAtLeast(1)
         val minBar = 4.dp.toPx()

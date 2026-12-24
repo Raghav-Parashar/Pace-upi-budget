@@ -315,7 +315,14 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
         }
         if (onboarded && dest != Dest.LOG && dest != Dest.SETTINGS) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                TabBar(dest = dest, hazeState = hazeState, onSelect = { dest = it }, onAdd = { addRequest.value = true })
+                TabBar(
+                    dest = dest,
+                    hazeState = hazeState,
+                    // On the Tank the button floats over the accent itself, so it takes the ink colour there.
+                    onLiquid = dest == Dest.TODAY && style == TodayStyle.TANK,
+                    onSelect = { dest = it },
+                    onAdd = { addRequest.value = true },
+                )
             }
         }
 
@@ -362,7 +369,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
  * floating over whatever scrolls beneath them.
  */
 @Composable
-private fun TabBar(dest: Dest, hazeState: HazeState, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
+private fun TabBar(dest: Dest, hazeState: HazeState, onLiquid: Boolean, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
     val look = LocalLook.current
     val view = LocalView.current
     val style = HazeStyle(
@@ -389,13 +396,13 @@ private fun TabBar(dest: Dest, hazeState: HazeState, onSelect: (Dest) -> Unit, o
         }
         Spacer(Modifier.weight(1f))
         Box(
-            Modifier.size(64.dp).clip(CircleShape).background(look.label).pressable(haptic = false) {
+            Modifier.size(64.dp).clip(CircleShape).background(if (onLiquid) look.bg else look.tint).pressable(haptic = false) {
                 Haptics.click(view)
                 onAdd()
             },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(PaceIcons.Plus, contentDescription = "Add spend", tint = look.bg, modifier = Modifier.size(26.dp))
+            Icon(PaceIcons.Plus, contentDescription = "Add spend", tint = if (onLiquid) look.tint else look.onTint, modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -405,14 +412,14 @@ private fun TabItem(label: String, icon: ImageVector, selected: Boolean, onClick
     val look = LocalLook.current
     Row(
         Modifier.height(52.dp).clip(RoundedCornerShape(26.dp))
-            .background(if (selected) look.label else Color.Transparent)
+            .background(if (selected) look.idle else Color.Transparent)
             .pressable(onClick = onClick)
             .padding(horizontal = if (selected) 18.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = if (selected) look.bg else look.soft, modifier = Modifier.size(22.dp))
-        if (selected) Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = look.bg)
+        Icon(icon, contentDescription = label, tint = if (selected) look.label else look.soft, modifier = Modifier.size(22.dp))
+        if (selected) Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = look.label)
     }
 }
 
