@@ -74,6 +74,15 @@ statement" and bank statements.
   a coloured backdrop.
 - Floating tab bar that blurs what scrolls beneath it, in every look.
 
+## v7 The redesign (shipped)
+
+- Five Today layouts to switch between: Tank (default), Bento, Receipt, Grid and Signal.
+- Twelve colour palettes worked out in OKLCH, each usable with any layout.
+- Three-tab glass capsule with a separate add button; Settings moved to the top-right icon.
+- Full-screen keypad for adding a spend, with the budget impact shown as you type.
+- Drawn line icons and monogram tiles in place of emoji; bundled Space Grotesk, Bricolage Grotesque and JetBrains Mono.
+- Press, roll and grow-in motion, and a small set of haptics.
+
 ## Next, in the order I would build them
 
 - Capture tuned to DCB Bank's and Google Pay's real messages. Needs the capture

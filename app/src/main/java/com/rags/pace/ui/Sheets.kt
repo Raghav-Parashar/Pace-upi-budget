@@ -24,8 +24,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val quickNotes = listOf("Food", "Chai", "Auto", "Snacks", "Groceries", "Recharge")
-
 /** Names typed by the user, padded with "Friend 1", "Friend 2" up to [count]. */
 fun people(names: String, count: Int): List<String> {
     val typed = names.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -57,92 +55,6 @@ fun SplitStepper(count: Int, onChange: (Int) -> Unit) {
         )
         OutlinedButton(onClick = { onChange((count + 1).coerceAtMost(12)) }) { Text("+") }
     }
-}
-
-/**
- * Add a spend. The card under the amount shows what the spend would do to the budget
- * before it is saved, so the decision is made with the consequence in view.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun AddSheet(ui: Ui, repo: Repo, onDone: () -> Unit) {
-    var amount by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var bucket by remember { mutableStateOf(if (ui.active != null) Bucket.OUTING else Bucket.DAILY) }
-    var friends by remember { mutableIntStateOf(0) }
-    var names by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-
-    val paise = toPaise(amount)
-    val each = if (paise != null) paise / (friends + 1) else 0L
-    val mine = if (paise != null) paise - each * friends else 0L
-
-    ModalBottomSheet(
-        onDismissRequest = onDone,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text("Add spend", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                value = amount,
-                onValueChange = { amount = it },
-                label = { Text("Amount") },
-                prefix = { Text("₹") },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.headlineMedium,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
-
-            if (paise != null) ImpactCard(ui, repo, mine, each, friends, bucket)
-
-            BucketChips(bucket, showFixed = ui.config.fixedPaise > 0) { bucket = it }
-
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("What for (optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                quickNotes.forEach { q ->
-                    SuggestionChip(onClick = { note = q }, label = { Text(q) })
-                }
-            }
-
-            SplitStepper(friends) { friends = it }
-            if (friends > 0) {
-                OutlinedTextField(
-                    value = names,
-                    onValueChange = { names = it },
-                    label = { Text("Names, comma separated (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                FriendChips(ui, names) { picked, count ->
-                    names = picked
-                    if (count > friends) friends = count
-                }
-            }
-
-            Button(
-                enabled = paise != null,
-                onClick = {
-                    paise?.let { repo.addSpend(it, bucket, note.trim(), people(names, friends)) }
-                    onDone()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (paise != null) "Add ${rupees(mine)} to ${bucket.label}" else "Add") }
-        }
-    }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /** What a spend would do to the budget, shown before it is saved or paid. */
@@ -270,7 +182,7 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                         FilterChip(
                             selected = category == current,
                             onClick = { repo.setCategory(txn, category.name) },
-                            label = { Text("${category.emoji} ${category.label}") },
+                            label = { Text(category.label) },
                         )
                     }
                 }

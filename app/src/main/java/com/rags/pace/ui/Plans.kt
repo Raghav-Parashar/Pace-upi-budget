@@ -190,7 +190,7 @@ fun LimitSettings(ui: Ui, repo: Repo) {
             if (index > 0) RowDivider()
             val limit = ui.limits[category.name]
             NavRow(
-                title = "${category.emoji}  ${category.label}",
+                title = category.label,
                 value = if (limit != null) rupees(limit) else "No limit",
             ) { editing = category }
         }

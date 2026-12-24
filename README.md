@@ -34,7 +34,7 @@ how much can I spend today?
 - Categories guessed from the payee, corrected with one tap, with a ring chart of
   where the money went, search and filters.
 - Google Pay history import from a Google Takeout export.
-- iOS-style interface with five looks: Classic, Midnight, Money, Crimson, Garnet.
+- Five Today layouts (Tank, Bento, Receipt, Grid, Signal) and twelve colour palettes, chosen independently in Settings.
 - Insights: 14-day chart, biggest payees, past outings.
 - CSV export. All data stays on the phone. No server, no account.
 

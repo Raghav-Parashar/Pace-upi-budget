@@ -97,7 +97,7 @@ private fun WidgetContent(state: WidgetState) {
         Text(
             text = amount,
             style = TextStyle(
-                color = ColorProvider(if (over) Color(0xFFFF453A) else look.label),
+                color = ColorProvider(if (over) look.warn else look.label),
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
             ),
@@ -107,7 +107,7 @@ private fun WidgetContent(state: WidgetState) {
         LinearProgressIndicator(
             progress = progress.coerceIn(0f, 1f),
             modifier = GlanceModifier.fillMaxWidth().height(6.dp),
-            color = ColorProvider(if (over) Color(0xFFFF453A) else look.tint),
+            color = ColorProvider(if (over) look.warn else look.tint),
             backgroundColor = ColorProvider(look.track),
         )
         Spacer(GlanceModifier.height(4.dp))

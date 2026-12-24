@@ -15,17 +15,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import com.rags.pace.core.BudgetEngine
@@ -68,7 +70,9 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeChild
 import dev.chrisbanes.haze.haze
+import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -151,6 +155,28 @@ data class Ui(
         },
     )
 
+    fun isToday(txn: Txn): Boolean = txn.localDate() == today
+
+    fun timeOf(txn: Txn): String =
+        if (isToday(txn)) SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(txn.timeMillis))
+        else SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(txn.timeMillis))
+
+    /** Every day of the cycle for the ribbon and the calendar. Planned fixed costs are left out. */
+    val days: List<DayStat> = (0 until snap.totalDays).map { n ->
+        val date = snap.cycleStart.plusDays(n.toLong())
+        val paise = cycleTxns
+            .filter { it.kind == Txn.KIND_SPEND && it.bucket != Bucket.FIXED.name && it.localDate() == date }
+            .sumOf { it.sharePaise }
+        val kind = when {
+            date.isAfter(today) -> DayKind.FUTURE
+            date == today -> DayKind.TODAY
+            paise == 0L -> DayKind.ZERO
+            paise > normalDayPaise -> DayKind.OVER
+            else -> DayKind.NORMAL
+        }
+        DayStat(date.dayOfMonth, paise, kind)
+    }
+
     fun spentIn(category: Category): Long =
         cycleTxns.filter { it.kind == Txn.KIND_SPEND && categoryOf(it) == category }.sumOf { it.sharePaise }
 }
@@ -171,6 +197,8 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val baseline by prefs.baseline.collectAsState()
     val onboarded by prefs.onboarded.collectAsState()
     val look = lookOf(lookId)
+    val styleName by prefs.todayStyle.collectAsState()
+    val style = TodayStyle.of(styleName)
 
     val today = LocalDate.now()
     val ui = remember(txns, splits, outings, config, profile, today, categories, planned, limits) {
@@ -201,7 +229,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val listening = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     val hazeState = remember { HazeState() }
 
-    BackHandler(enabled = dest != Dest.TODAY) {
+    BackHandler(enabled = dest != Dest.TODAY && !addRequest.value) {
         dest = if (dest == Dest.LOG) Dest.SETTINGS else Dest.TODAY
     }
 
@@ -224,9 +252,8 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     }
 
     PaceTheme(look) {
-        Box(Modifier.fillMaxSize().haze(state = hazeState)) {
-            Backdrop(look)
-            // Default text colour for everything that is not inside a card.
+        Box(Modifier.fillMaxSize().background(look.bg).haze(state = hazeState)) {
+            // Default text colour for everything that is not inside a panel.
             CompositionLocalProvider(LocalContentColor provides look.label) {
                 if (!onboarded) {
                     WelcomeScreen { chosen ->
@@ -235,59 +262,70 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
                         repo.configChanged()
                     }
                 } else {
-                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                    when (dest) {
-                        Dest.TODAY -> TodayScreen(
-                            ui = ui,
-                            listening = listening,
-                            update = update,
-                            repo = repo,
-                            onScan = { scan() },
-                            onStartOuting = { startOuting = true },
-                            onEndOuting = { endOuting() },
-                            onTopUp = { topUp = true },
-                            onOpen = { dest = it },
-                            onTxn = { detailId = it.id },
-                        )
-                        Dest.ACTIVITY -> ActivityScreen(ui, repo) { detailId = it.id }
-                        Dest.INSIGHTS -> InsightsScreen(ui) { suggested ->
-                            prefs.save(suggested, profile)
-                            repo.configChanged()
-                            Toast.makeText(context, "Split updated", Toast.LENGTH_SHORT).show()
-                        }
-                        Dest.SETTINGS -> SettingsScreen(
-                            ui = ui,
-                            repo = repo,
-                            look = look,
-                            listening = listening,
-                            update = update,
-                            baseline = baseline,
-                            onUpdate = { update = it },
-                            onLook = {
-                                prefs.setLook(it)
-                                repo.configChanged() // redraws the widget in the new look
-                            },
-                            onSave = { c, p ->
-                                prefs.save(c, p)
+                    // Tabs fade through one another; nothing slides sideways.
+                    Crossfade(targetState = dest, animationSpec = tween(180), label = "tab", modifier = Modifier.fillMaxSize().statusBarsPadding()) { shown ->
+                        when (shown) {
+                            Dest.TODAY -> TodayScreen(
+                                ui = ui,
+                                style = style,
+                                listening = listening,
+                                update = update,
+                                repo = repo,
+                                onSettings = { dest = Dest.SETTINGS },
+                                onScan = { scan() },
+                                onStartOuting = { startOuting = true },
+                                onEndOuting = { endOuting() },
+                                onTopUp = { topUp = true },
+                                onOpen = { dest = it },
+                                onTxn = { detailId = it.id },
+                            )
+                            Dest.ACTIVITY -> ActivityScreen(ui, repo) { detailId = it.id }
+                            Dest.INSIGHTS -> InsightsScreen(ui) { suggested ->
+                                prefs.save(suggested, profile)
                                 repo.configChanged()
-                                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
-                            },
-                            onOpenLog = { dest = Dest.LOG },
-                        )
-                        Dest.LOG -> CaptureLog(repo) { dest = Dest.SETTINGS }
-                    }
+                                Toast.makeText(context, "Split updated", Toast.LENGTH_SHORT).show()
+                            }
+                            Dest.SETTINGS -> SettingsScreen(
+                                ui = ui,
+                                repo = repo,
+                                look = look,
+                                listening = listening,
+                                update = update,
+                                baseline = baseline,
+                                onUpdate = { update = it },
+                                style = style,
+                                onStyle = { prefs.setTodayStyle(it.name) },
+                                onLook = {
+                                    prefs.setLook(it)
+                                    repo.configChanged() // redraws the widget in the new colours
+                                },
+                                onBack = { dest = Dest.TODAY },
+                                onSave = { c, p ->
+                                    prefs.save(c, p)
+                                    repo.configChanged()
+                                    Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                                },
+                                onOpenLog = { dest = Dest.LOG },
+                            )
+                            Dest.LOG -> CaptureLog(repo) { dest = Dest.SETTINGS }
+                        }
                     }
                 }
             }
         }
-        if (onboarded && dest != Dest.LOG) {
+        if (onboarded && dest != Dest.LOG && dest != Dest.SETTINGS) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 TabBar(dest = dest, hazeState = hazeState, onSelect = { dest = it }, onAdd = { addRequest.value = true })
             }
         }
 
-        if (addRequest.value) {
-            AddSheet(ui = ui, repo = repo, onDone = { addRequest.value = false })
+        // The keypad rises on a spring and drops away quickly.
+        AnimatedVisibility(
+            visible = addRequest.value,
+            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 380f)) { it },
+            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
+        ) {
+            AddScreen(ui = ui, repo = repo, onScan = { scan() }, onDone = { addRequest.value = false })
         }
         payLink?.let { link ->
             PaySheet(link, ui, repo) { payLink = null }
@@ -319,66 +357,62 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     }
 }
 
-/** A floating glass capsule: whatever scrolls beneath it shows through, blurred. */
+/**
+ * The only glass in the app: a capsule of three tabs and a separate add button,
+ * floating over whatever scrolls beneath them.
+ */
 @Composable
 private fun TabBar(dest: Dest, hazeState: HazeState, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
     val look = LocalLook.current
-    val shape = RoundedCornerShape(34.dp)
+    val view = LocalView.current
     val style = HazeStyle(
-        backgroundColor = look.sheet,
-        tints = listOf(HazeTint(look.sheet.copy(alpha = if (look.glass) 0.38f else 0.78f))),
-        blurRadius = 26.dp,
+        backgroundColor = look.card,
+        tints = listOf(HazeTint(look.card.copy(alpha = 0.62f))),
+        blurRadius = 24.dp,
         noiseFactor = 0.03f,
     )
+    val edge = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = if (look.dark) 0.22f else 0.8f), Color.White.copy(alpha = if (look.dark) 0.04f else 0.3f))
+    )
     Row(
-        Modifier
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .fillMaxWidth()
-            .height(66.dp)
-            .clip(shape)
-            .hazeChild(state = hazeState, style = style)
-            .border(
-                1.dp,
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (look.dark) 0.34f else 0.9f),
-                        Color.White.copy(alpha = if (look.dark) 0.06f else 0.4f),
-                    )
-                ),
-                shape,
-            ),
+        Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 12.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TabItem("Today", Icons.Filled.Home, dest == Dest.TODAY, Modifier.weight(1f)) { onSelect(Dest.TODAY) }
-        TabItem("Activity", Icons.AutoMirrored.Filled.List, dest == Dest.ACTIVITY, Modifier.weight(1f)) { onSelect(Dest.ACTIVITY) }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(look.tint).clickable(onClick = onAdd),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add spend", tint = look.onTint)
-            }
+        Row(
+            Modifier.height(64.dp).clip(RoundedCornerShape(32.dp)).hazeChild(state = hazeState, style = style)
+                .border(1.dp, edge, RoundedCornerShape(32.dp)).padding(6.dp).animateContentSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabItem("Today", PaceIcons.Today, dest == Dest.TODAY) { onSelect(Dest.TODAY) }
+            TabItem("Activity", PaceIcons.List, dest == Dest.ACTIVITY) { onSelect(Dest.ACTIVITY) }
+            TabItem("Insights", PaceIcons.Chart, dest == Dest.INSIGHTS) { onSelect(Dest.INSIGHTS) }
         }
-        TabItem("Insights", Icons.Filled.Info, dest == Dest.INSIGHTS, Modifier.weight(1f)) { onSelect(Dest.INSIGHTS) }
-        TabItem("Settings", Icons.Filled.Settings, dest == Dest.SETTINGS, Modifier.weight(1f)) { onSelect(Dest.SETTINGS) }
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(look.label).pressable(haptic = false) {
+                Haptics.click(view)
+                onAdd()
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(PaceIcons.Plus, contentDescription = "Add spend", tint = look.bg, modifier = Modifier.size(26.dp))
+        }
     }
 }
 
 @Composable
-private fun TabItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TabItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val look = LocalLook.current
-    val color = if (selected) look.tint else look.secondary
-    Column(
-        modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onClick,
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        Modifier.height(52.dp).clip(RoundedCornerShape(26.dp))
+            .background(if (selected) look.label else Color.Transparent)
+            .pressable(onClick = onClick)
+            .padding(horizontal = if (selected) 18.dp else 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = color)
-        Text(label, fontSize = 10.sp, color = color)
+        Icon(icon, contentDescription = label, tint = if (selected) look.bg else look.soft, modifier = Modifier.size(22.dp))
+        if (selected) Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = look.bg)
     }
 }
 

@@ -68,44 +68,41 @@ private fun Field(label: String, value: String, rupee: Boolean = true, number: B
 private fun paiseOrZero(text: String): Long? =
     if (text.isBlank()) 0L else text.trim().toBigDecimalOrNull()?.movePointRight(2)?.toLong()?.takeIf { it >= 0 }
 
-/** A small preview of a look: its gradient, its card and its tint. */
+/** A palette as it will look: ground, a line of ink, and the accent. */
 @Composable
 private fun LookSwatch(look: Look, selected: Boolean, onClick: () -> Unit) {
     val current = LocalLook.current
     Column(
-        Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.width(92.dp).pressable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier
-                .size(width = 78.dp, height = 104.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (look.blobs.size >= 2) Brush.linearGradient(listOf(look.blobs[0], look.bg, look.blobs[1]))
-                    else Brush.linearGradient(listOf(look.bg, look.bg))
-                )
-                .border(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) current.tint else current.separator,
-                    shape = RoundedCornerShape(14.dp),
-                )
-                .padding(8.dp),
+                .fillMaxWidth().height(104.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(look.bg)
+                .border(if (selected) 3.dp else 1.dp, if (selected) current.label else current.track, RoundedCornerShape(16.dp))
+                .padding(10.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp))
-                        .background(Brush.linearGradient(listOf(look.heroA, look.heroB)))
-                )
-                Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(5.dp)).background(look.card))
-                Box(Modifier.width(34.dp).height(14.dp).clip(RoundedCornerShape(5.dp)).background(look.tint))
+                Text("92", fontFamily = Grotesk, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = look.label)
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(look.track)) {
+                    Box(Modifier.fillMaxWidth(0.6f).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(look.tint))
+                }
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(look.tint, look.accent, look.third).forEach {
+                        Box(Modifier.size(14.dp).clip(RoundedCornerShape(7.dp)).background(it))
+                    }
+                }
             }
         }
         Text(
             look.name,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
+            maxLines = 1,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) current.tint else current.label,
+            color = if (selected) current.label else current.secondary,
         )
     }
 }
@@ -119,7 +116,10 @@ fun SettingsScreen(
     update: UpdateInfo?,
     baseline: Pair<Long, Long>?,
     onUpdate: (UpdateInfo?) -> Unit,
+    style: TodayStyle,
+    onStyle: (TodayStyle) -> Unit,
     onLook: (String) -> Unit,
+    onBack: () -> Unit,
     onSave: (Config, Profile) -> Unit,
     onOpenLog: () -> Unit,
 ) {
@@ -168,22 +168,46 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { LargeTitle("Settings") }
+        item {
+            Box(Modifier.padding(top = 8.dp)) { RoundIcon(PaceIcons.Back, "Back", onBack) }
+            LargeTitle("Settings")
+        }
 
         item { UpdateSection(update, onUpdate) }
 
         item {
-            GroupHeader("Look")
+            GroupHeader("Today layout")
             Group {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Looks.forEach { option ->
-                        LookSwatch(option, selected = option.id == look.id) { onLook(option.id) }
+                TodayStyle.entries.forEachIndexed { index, option ->
+                    if (index > 0) RowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().pressable { onStyle(option) }.padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(option.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(option.blurb, fontSize = 13.sp, color = secondary)
+                        }
+                        if (option == style) {
+                            Icon(PaceIcons.Check, contentDescription = "Selected", tint = LocalLook.current.tintText, modifier = Modifier.size(22.dp))
+                        }
                     }
                 }
             }
+        }
+
+        item {
+            GroupHeader("Colours")
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Looks.forEach { option ->
+                    LookSwatch(option, selected = option.id == look.id) { onLook(option.id) }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(look.scheme + ". Any layout works with any colours.", fontSize = 13.sp, color = secondary)
         }
 
         item { GroupHeader("Monthly budget") }

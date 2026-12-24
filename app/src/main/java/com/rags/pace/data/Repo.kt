@@ -56,6 +56,7 @@ class Prefs private constructor(context: Context) {
         Profile(sp.getString("upiId", "").orEmpty(), sp.getString("upiName", "").orEmpty())
     )
     private val lookState = MutableStateFlow(sp.getString("look", "classic").orEmpty())
+    private val todayState = MutableStateFlow(sp.getString("today", "TANK").orEmpty())
     private val categoryState = MutableStateFlow(
         sp.getStringSet("categories", emptySet()).orEmpty()
             .mapNotNull { line -> line.split('|', limit = 2).takeIf { it.size == 2 }?.let { it[1] to it[0] } }
@@ -152,6 +153,7 @@ class Prefs private constructor(context: Context) {
             .put("startDay", c.cycleStartDay)
             .put("upiId", profileState.value.upiId).put("upiName", profileState.value.name)
             .put("look", lookState.value)
+            .put("today", todayState.value)
             .put("categories", JSONObject(categoryState.value))
             .put("limits", JSONObject(limitState.value.mapValues { it.value }))
             .put("planned", planned)
@@ -176,6 +178,7 @@ class Prefs private constructor(context: Context) {
         )
         setPlanned(plannedList)
         setLook(o.optString("look", "classic"))
+        setTodayStyle(o.optString("today", "TANK"))
         val cats = o.optJSONObject("categories")
         val catMap = if (cats == null) emptyMap() else cats.keys().asSequence().associateWith { cats.getString(it) }
         sp.edit().putStringSet("categories", catMap.map { (key, value) -> "$value|$key" }.toSet()).apply()
@@ -191,6 +194,14 @@ class Prefs private constructor(context: Context) {
 
     /** The user's own category choices, keyed by lower-cased payee or note. */
     val categories: StateFlow<Map<String, String>> = categoryState
+
+    /** Name of the selected Today layout. */
+    val todayStyle: StateFlow<String> = todayState
+
+    fun setTodayStyle(name: String) {
+        sp.edit().putString("today", name).apply()
+        todayState.value = name
+    }
 
     fun setLook(id: String) {
         sp.edit().putString("look", id).apply()
