@@ -66,8 +66,8 @@ import com.rags.pace.data.spends
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.haze
 import java.time.LocalDate
 import java.util.Locale
 
@@ -224,7 +224,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     }
 
     PaceTheme(look) {
-        Box(Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+        Box(Modifier.fillMaxSize().haze(state = hazeState)) {
             Backdrop(look)
             // Default text colour for everything that is not inside a card.
             CompositionLocalProvider(LocalContentColor provides look.label) {
@@ -337,7 +337,7 @@ private fun TabBar(dest: Dest, hazeState: HazeState, onSelect: (Dest) -> Unit, o
             .fillMaxWidth()
             .height(66.dp)
             .clip(shape)
-            .hazeEffect(state = hazeState, style = style)
+            .hazeChild(state = hazeState, style = style)
             .border(
                 1.dp,
                 Brush.verticalGradient(
