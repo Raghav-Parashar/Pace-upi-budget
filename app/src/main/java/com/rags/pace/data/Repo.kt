@@ -122,6 +122,16 @@ class Prefs private constructor(context: Context) {
 
     /** Id of the UPI app that Scan and pay hands payments to. */
     val payApp: StateFlow<String> = payAppState
+
+    private val gmailState = MutableStateFlow(sp.getString("gmailAccount", "").orEmpty())
+
+    /** The only Gmail address whose notifications are read. Blank reads every account on the phone. */
+    val gmailAccount: StateFlow<String> = gmailState
+
+    fun setGmailAccount(address: String) {
+        sp.edit().putString("gmailAccount", address.trim()).apply()
+        gmailState.value = address.trim()
+    }
     val onboarded: StateFlow<Boolean> = onboardedState
 
     fun setPayApp(id: String) {

@@ -13,8 +13,8 @@ android {
         applicationId = "com.rags.pace"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "7.0.2"
+        versionCode = 13
+        versionName = "7.0.3"
     }
 
     // A fixed debug key is committed so every CI build installs over the previous one

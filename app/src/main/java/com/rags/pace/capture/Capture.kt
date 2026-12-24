@@ -7,6 +7,8 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.service.quicksettings.TileService
+import com.rags.pace.core.MailFilter
+import com.rags.pace.data.Prefs
 import com.rags.pace.data.Repo
 import com.rags.pace.ui.MainActivity
 
@@ -23,6 +25,11 @@ class NotifListener : NotificationListenerService() {
         val kind = kindOf(pkg) ?: return
 
         val extras = sbn.notification.extras
+        if (kind == "email") {
+            // Gmail prints the mailbox on each notification when several accounts are signed in.
+            val account = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+            if (!MailFilter.allowed(Prefs.get(applicationContext).gmailAccount.value, account)) return
+        }
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val parts = listOfNotNull(
             extras.getCharSequence(Notification.EXTRA_TEXT),

@@ -268,6 +268,21 @@ fun SettingsScreen(
             )
         }
 
+        item {
+            val prefs = remember { Prefs.get(context) }
+            var address by remember { mutableStateOf(prefs.gmailAccount.value) }
+            Field("Only read Gmail for", address, rupee = false, number = false) {
+                address = it
+                prefs.setGmailAccount(it)
+            }
+            Text(
+                "Type one Gmail address and mail for every other account on this phone is ignored. Leave it empty to read them all.",
+                fontSize = 13.sp,
+                color = secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            )
+        }
+
         item { PayAppSettings() }
 
         item {

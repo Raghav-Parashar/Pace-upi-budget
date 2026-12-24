@@ -167,3 +167,13 @@ class CaptureParserTest {
         assertNull(CaptureParser.parse("Get 50% off up to Rs 100 on your next order"))
     }
 }
+
+class MailFilterTest {
+    @org.junit.Test
+    fun onlyTheChosenMailboxIsRead() {
+        org.junit.Assert.assertTrue(MailFilter.allowed("me@gmail.com", "Me@Gmail.com"))
+        org.junit.Assert.assertFalse(MailFilter.allowed("me@gmail.com", "brother@gmail.com"))
+        org.junit.Assert.assertTrue(MailFilter.allowed("", "brother@gmail.com"))
+        org.junit.Assert.assertTrue(MailFilter.allowed("me@gmail.com", null))
+    }
+}

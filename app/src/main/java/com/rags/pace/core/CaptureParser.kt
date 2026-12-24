@@ -54,3 +54,19 @@ object CaptureParser {
     fun looksLikeBanking(text: String): Boolean =
         amount.containsMatchIn(text) && bankWords.containsMatchIn(text)
 }
+
+/** Which mailbox an email notification belongs to, when the phone has more than one Gmail account. */
+object MailFilter {
+    /**
+     * [wanted] is the address the user chose, blank for "any". [account] is what Gmail printed on the
+     * notification; it names the mailbox whenever more than one account is signed in.
+     */
+    fun allowed(wanted: String, account: String?): Boolean {
+        val want = wanted.trim().lowercase()
+        if (want.isEmpty()) return true
+        val got = account?.trim()?.lowercase().orEmpty()
+        // A phone with a single Gmail account shows no account line, so there is nothing to tell apart.
+        if (got.isEmpty()) return true
+        return got.contains(want)
+    }
+}
