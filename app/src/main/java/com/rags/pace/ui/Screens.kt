@@ -32,7 +32,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
-private val screenPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp)
+private val screenPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 132.dp)
 
 @Composable
 fun TodayScreen(

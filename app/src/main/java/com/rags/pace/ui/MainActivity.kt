@@ -14,10 +14,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -30,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -59,6 +63,11 @@ import com.rags.pace.data.Updater
 import com.rags.pace.data.categoryFor
 import com.rags.pace.data.localDate
 import com.rags.pace.data.spends
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import java.time.LocalDate
 import java.util.Locale
 
@@ -190,6 +199,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     // One small request per app start. Offline simply means no answer.
     LaunchedEffect(Unit) { update = Updater.check(context).getOrNull() }
     val listening = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+    val hazeState = remember { HazeState() }
 
     BackHandler(enabled = dest != Dest.TODAY) {
         dest = if (dest == Dest.LOG) Dest.SETTINGS else Dest.TODAY
@@ -214,62 +224,66 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     }
 
     PaceTheme(look) {
-        // Surface sets the default text colour for everything that is not inside a card.
-        Surface(Modifier.fillMaxSize(), color = look.bg, contentColor = look.label) {
-        if (!onboarded) {
-            WelcomeScreen { chosen ->
-                prefs.save(chosen, profile)
-                prefs.setOnboarded()
-                repo.configChanged()
-            }
-        } else
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
-                when (dest) {
-                    Dest.TODAY -> TodayScreen(
-                        ui = ui,
-                        listening = listening,
-                        update = update,
-                        repo = repo,
-                        onScan = { scan() },
-                        onStartOuting = { startOuting = true },
-                        onEndOuting = { endOuting() },
-                        onTopUp = { topUp = true },
-                        onOpen = { dest = it },
-                        onTxn = { detailId = it.id },
-                    )
-                    Dest.ACTIVITY -> ActivityScreen(ui, repo) { detailId = it.id }
-                    Dest.INSIGHTS -> InsightsScreen(ui) { suggested ->
-                        prefs.save(suggested, profile)
+        Box(Modifier.fillMaxSize().hazeSource(state = hazeState)) {
+            Backdrop(look)
+            // Default text colour for everything that is not inside a card.
+            CompositionLocalProvider(LocalContentColor provides look.label) {
+                if (!onboarded) {
+                    WelcomeScreen { chosen ->
+                        prefs.save(chosen, profile)
+                        prefs.setOnboarded()
                         repo.configChanged()
-                        Toast.makeText(context, "Split updated", Toast.LENGTH_SHORT).show()
                     }
-                    Dest.SETTINGS -> SettingsScreen(
-                        ui = ui,
-                        repo = repo,
-                        look = look,
-                        listening = listening,
-                        update = update,
-                        baseline = baseline,
-                        onUpdate = { update = it },
-                        onLook = {
-                            prefs.setLook(it)
-                            repo.configChanged() // redraws the widget in the new look
-                        },
-                        onSave = { c, p ->
-                            prefs.save(c, p)
+                } else {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                    when (dest) {
+                        Dest.TODAY -> TodayScreen(
+                            ui = ui,
+                            listening = listening,
+                            update = update,
+                            repo = repo,
+                            onScan = { scan() },
+                            onStartOuting = { startOuting = true },
+                            onEndOuting = { endOuting() },
+                            onTopUp = { topUp = true },
+                            onOpen = { dest = it },
+                            onTxn = { detailId = it.id },
+                        )
+                        Dest.ACTIVITY -> ActivityScreen(ui, repo) { detailId = it.id }
+                        Dest.INSIGHTS -> InsightsScreen(ui) { suggested ->
+                            prefs.save(suggested, profile)
                             repo.configChanged()
-                            Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
-                        },
-                        onOpenLog = { dest = Dest.LOG },
-                    )
-                    Dest.LOG -> CaptureLog(repo) { dest = Dest.SETTINGS }
+                            Toast.makeText(context, "Split updated", Toast.LENGTH_SHORT).show()
+                        }
+                        Dest.SETTINGS -> SettingsScreen(
+                            ui = ui,
+                            repo = repo,
+                            look = look,
+                            listening = listening,
+                            update = update,
+                            baseline = baseline,
+                            onUpdate = { update = it },
+                            onLook = {
+                                prefs.setLook(it)
+                                repo.configChanged() // redraws the widget in the new look
+                            },
+                            onSave = { c, p ->
+                                prefs.save(c, p)
+                                repo.configChanged()
+                                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                            },
+                            onOpenLog = { dest = Dest.LOG },
+                        )
+                        Dest.LOG -> CaptureLog(repo) { dest = Dest.SETTINGS }
+                    }
+                    }
                 }
             }
-            if (dest != Dest.LOG) {
-                TabBar(dest = dest, onSelect = { dest = it }, onAdd = { addRequest.value = true })
-            }
         }
+        if (onboarded && dest != Dest.LOG) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                TabBar(dest = dest, hazeState = hazeState, onSelect = { dest = it }, onAdd = { addRequest.value = true })
+            }
         }
 
         if (addRequest.value) {
@@ -305,31 +319,49 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     }
 }
 
-/** iOS-style tab bar with the add button in the middle. */
+/** A floating glass capsule: whatever scrolls beneath it shows through, blurred. */
 @Composable
-private fun TabBar(dest: Dest, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
+private fun TabBar(dest: Dest, hazeState: HazeState, onSelect: (Dest) -> Unit, onAdd: () -> Unit) {
     val look = LocalLook.current
-    Surface(color = look.card, contentColor = look.label) {
-        Column {
-            HorizontalDivider(thickness = 0.5.dp, color = look.separator)
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().height(60.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    val shape = RoundedCornerShape(34.dp)
+    val style = HazeStyle(
+        backgroundColor = look.sheet,
+        tints = listOf(HazeTint(look.sheet.copy(alpha = if (look.glass) 0.38f else 0.78f))),
+        blurRadius = 26.dp,
+        noiseFactor = 0.03f,
+    )
+    Row(
+        Modifier
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(shape)
+            .hazeEffect(state = hazeState, style = style)
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (look.dark) 0.34f else 0.9f),
+                        Color.White.copy(alpha = if (look.dark) 0.06f else 0.4f),
+                    )
+                ),
+                shape,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TabItem("Today", Icons.Filled.Home, dest == Dest.TODAY, Modifier.weight(1f)) { onSelect(Dest.TODAY) }
+        TabItem("Activity", Icons.AutoMirrored.Filled.List, dest == Dest.ACTIVITY, Modifier.weight(1f)) { onSelect(Dest.ACTIVITY) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(look.tint).clickable(onClick = onAdd),
+                contentAlignment = Alignment.Center,
             ) {
-                TabItem("Today", Icons.Filled.Home, dest == Dest.TODAY, Modifier.weight(1f)) { onSelect(Dest.TODAY) }
-                TabItem("Activity", Icons.AutoMirrored.Filled.List, dest == Dest.ACTIVITY, Modifier.weight(1f)) { onSelect(Dest.ACTIVITY) }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.size(50.dp).clip(CircleShape).background(look.tint).clickable(onClick = onAdd),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Add spend", tint = look.onTint)
-                    }
-                }
-                TabItem("Insights", Icons.Filled.Info, dest == Dest.INSIGHTS, Modifier.weight(1f)) { onSelect(Dest.INSIGHTS) }
-                TabItem("Settings", Icons.Filled.Settings, dest == Dest.SETTINGS, Modifier.weight(1f)) { onSelect(Dest.SETTINGS) }
+                Icon(Icons.Filled.Add, contentDescription = "Add spend", tint = look.onTint)
             }
         }
+        TabItem("Insights", Icons.Filled.Info, dest == Dest.INSIGHTS, Modifier.weight(1f)) { onSelect(Dest.INSIGHTS) }
+        TabItem("Settings", Icons.Filled.Settings, dest == Dest.SETTINGS, Modifier.weight(1f)) { onSelect(Dest.SETTINGS) }
     }
 }
 

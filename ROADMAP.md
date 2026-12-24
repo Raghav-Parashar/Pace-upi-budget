@@ -66,6 +66,14 @@ statement" and bank statements.
 - Scan and pay works with Google Pay, PhonePe, Paytm, or asks each time.
 - Capture also reads PhonePe, Paytm and BHIM notifications.
 
+## v6.1 Glass and a payment fix (shipped)
+
+- Scan and pay now opens the UPI app to pay inside it, then asks for the outcome.
+  Handing the payment over directly was being declined after the PIN.
+- Glass looks: Glass, Crimson Glass and Emerald Glass, with translucent panels over
+  a coloured backdrop.
+- Floating tab bar that blurs what scrolls beneath it, in every look.
+
 ## Next, in the order I would build them
 
 - Capture tuned to DCB Bank's and Google Pay's real messages. Needs the capture

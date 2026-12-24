@@ -83,7 +83,7 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
 
     fun log(ref: String?) {
         paise?.let {
-            repo.addSpend(
+            repo.logPaid(
                 paise = it,
                 bucket = bucket,
                 note = link.note,
@@ -107,9 +107,9 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
         }
     }
 
-    fun pay() {
-        val target = paise ?: return
-        val view = Intent(Intent.ACTION_VIEW, Uri.parse(link.payUri(target)))
+    /** Experimental: hand the scanned code straight to the UPI app. Banks often decline this. */
+    fun handOff() {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(link.raw))
         try {
             launcher.launch(if (app.pkg != null) Intent(view).setPackage(app.pkg) else view)
         } catch (e: ActivityNotFoundException) {
@@ -119,6 +119,20 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
                 failed = true
             }
         }
+    }
+
+    /**
+     * The reliable route: open the UPI app itself and let the user scan and pay there,
+     * exactly as they would without Pace. Pace asks for the outcome when they come back.
+     */
+    fun openApp() {
+        val launch = app.pkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
+        if (launch == null) {
+            handOff()
+            return
+        }
+        context.startActivity(launch)
+        askOutcome = true
     }
 
     ModalBottomSheet(
@@ -170,16 +184,17 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
                 }
             }
 
-            if (paise != null && !link.canCarryAmount && link.amountPaise == null) {
-                Text(
-                    "This code is locked by the shop, so the UPI app will ask for the amount again. Enter ${rupees(paise)} there.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Button(enabled = paise != null, onClick = { openApp() }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (paise != null) "Open $appName to pay ${rupees(paise)}" else "Open $appName to pay")
             }
-            Button(enabled = paise != null, onClick = { pay() }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (paise != null) "Pay ${rupees(paise)} with $appName" else "Pay with $appName")
-            }
+            Text(
+                "$appName opens. Scan the same code there and pay as usual. When you come back, Pace asks whether it " +
+                    "went through and logs it. Banks often decline payments that another app hands over, so Pace no " +
+                    "longer does that unless you ask.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(enabled = paise != null, onClick = { handOff() }) { Text("Try direct hand-off instead") }
         }
     }
 
@@ -187,7 +202,7 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { askOutcome = false },
             title = { Text("Did the payment go through?") },
-            text = { Text("The UPI app did not report a result. Pace logs the spend only if you confirm it.") },
+            text = { Text("Pace logs ${paise?.let { rupees(it) } ?: "this"} to ${link.displayName} only if you confirm it.") },
             confirmButton = { TextButton(onClick = { askOutcome = false; log(null) }) { Text("Yes, log it") } },
             dismissButton = { TextButton(onClick = { askOutcome = false }) { Text("No") } },
         )
@@ -196,7 +211,7 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { failed = false },
             title = { Text("Payment not completed") },
-            text = { Text("Nothing was logged. You can try again or close this sheet.") },
+            text = { Text("Nothing was logged. If a direct hand-off was declined, use the main button, which pays inside the UPI app.") },
             confirmButton = { TextButton(onClick = { failed = false }) { Text("OK") } },
         )
     }

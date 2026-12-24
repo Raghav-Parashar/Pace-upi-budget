@@ -13,8 +13,8 @@ android {
         applicationId = "com.rags.pace"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "6.0.0"
+        versionCode = 9
+        versionName = "6.1.0"
     }
 
     // A fixed debug key is committed so every CI build installs over the previous one
@@ -47,6 +47,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("dev.chrisbanes.haze:haze:1.1.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

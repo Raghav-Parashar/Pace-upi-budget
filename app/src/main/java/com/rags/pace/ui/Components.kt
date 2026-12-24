@@ -1,7 +1,9 @@
 package com.rags.pace.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -56,6 +58,46 @@ fun stateColor(used: Long, limit: Long): Color = when {
     else -> Good
 }
 
+/** The thin light rim on a glass panel. Solid looks have none. */
+@Composable
+fun glassEdge(): BorderStroke? =
+    if (LocalLook.current.glass) {
+        BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.06f))))
+    } else {
+        null
+    }
+
+/** What sits behind every screen: a flat colour, or for glass looks soft fields of colour to see through. */
+@Composable
+fun Backdrop(look: Look) {
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(look.bg)
+        val spots = listOf(0.12f to 0.10f, 0.92f to 0.30f, 0.18f to 0.62f, 0.85f to 0.90f)
+        val sizes = listOf(0.80f, 0.70f, 0.75f, 0.65f)
+        look.blobs.forEachIndexed { index, colour ->
+            val (x, y) = spots[index % spots.size]
+            val centre = Offset(size.width * x, size.height * y)
+            val radius = size.minDimension * sizes[index % sizes.size]
+            drawCircle(
+                brush = Brush.radialGradient(listOf(colour.copy(alpha = 0.70f), Color.Transparent), centre, radius),
+                radius = radius,
+                center = centre,
+            )
+        }
+        if (look.rings) {
+            val centre = Offset(size.width * 0.84f, size.height * 0.16f)
+            for (ring in 1..7) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.07f),
+                    radius = size.minDimension * 0.13f * ring,
+                    center = centre,
+                    style = Stroke(1.5.dp.toPx()),
+                )
+            }
+        }
+    }
+}
+
 /** The big bold screen title, as on iOS. */
 @Composable
 fun LargeTitle(title: String, subtitle: String? = null) {
@@ -88,9 +130,10 @@ fun GroupHeader(text: String) {
 fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (LocalLook.current.glass) 22.dp else 16.dp),
         color = LocalLook.current.card,
         contentColor = LocalLook.current.label,
+        border = glassEdge(),
     ) {
         Column(content = content)
     }
@@ -151,6 +194,12 @@ fun HeroCard(content: @Composable ColumnScope.() -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(look.heroA, look.heroB)))
+            // A bright top edge fading down reads as light catching the rim of the glass.
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.06f))),
+                RoundedCornerShape(28.dp),
+            )
     ) {
         Column(Modifier.padding(20.dp).fillMaxWidth(), content = content)
     }
@@ -284,9 +333,10 @@ fun CategoryIcon(category: Category, size: Int = 38) {
 fun PaceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (LocalLook.current.glass) 22.dp else 16.dp),
         color = LocalLook.current.card,
         contentColor = LocalLook.current.label,
+        border = glassEdge(),
     ) {
         Column(Modifier.padding(16.dp), content = content)
     }

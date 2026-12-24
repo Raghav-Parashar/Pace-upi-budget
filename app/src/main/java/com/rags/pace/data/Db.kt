@@ -102,6 +102,9 @@ interface PaceDao {
     @Query("SELECT COUNT(*) FROM Txn WHERE kind = 'spend' AND amountPaise = :paise AND timeMillis BETWEEN :from AND :to")
     suspend fun countSimilar(paise: Long, from: Long, to: Long): Int
 
+    @Query("SELECT * FROM Txn WHERE kind = 'spend' AND amountPaise = :paise AND timeMillis >= :since ORDER BY timeMillis DESC LIMIT 1")
+    suspend fun recentSimilar(paise: Long, since: Long): Txn?
+
     @Query("SELECT * FROM Split ORDER BY id DESC")
     fun splits(): Flow<List<Split>>
 

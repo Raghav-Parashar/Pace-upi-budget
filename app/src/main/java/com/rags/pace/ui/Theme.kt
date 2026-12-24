@@ -34,7 +34,20 @@ data class Look(
     val heroA: Color,
     val heroB: Color,
     val onHero: Color,
+    /** Glass looks float translucent panels over a coloured backdrop. */
+    val glass: Boolean = false,
+    /** Opaque colour for sheets, dialogs and the widget, where a see-through panel would be unreadable. */
+    val sheet: Color = card,
+    /** Soft colour fields painted behind everything in a glass look. */
+    val blobs: List<Color> = emptyList(),
+    /** Draws faint concentric rings in the backdrop. */
+    val rings: Boolean = false,
 )
+
+private val GlassPanel = Color(0x1FFFFFFF)
+private val GlassLine = Color(0x24FFFFFF)
+private val GlassTrack = Color(0x29FFFFFF)
+private val GlassSecondary = Color(0xA6FFFFFF)
 
 val Looks: List<Look> = listOf(
     Look(
@@ -72,6 +85,34 @@ val Looks: List<Look> = listOf(
         tint = Color(0xFFF2C230), onTint = Color(0xFF1A1300), accent = Color(0xFFD0245F),
         heroA = Color(0xFF1653BF), heroB = Color(0xFF9E1246), onHero = Color.White,
     ),
+    Look(
+        id = "glass", name = "Glass", dark = true,
+        bg = Color(0xFF0B1030), card = GlassPanel, label = Color.White,
+        secondary = GlassSecondary, separator = GlassLine, track = GlassTrack,
+        tint = Color(0xFF8DBBFF), onTint = Color(0xFF06122B), accent = Color(0xFFFF8AD8),
+        heroA = Color(0x738DBBFF), heroB = Color(0x73B58CFF), onHero = Color.White,
+        glass = true, sheet = Color(0xFF1A2046),
+        blobs = listOf(Color(0xFF3D6BFF), Color(0xFFB14DFF), Color(0xFFFF5FA8), Color(0xFF19C6C0)),
+    ),
+    Look(
+        id = "crimson-glass", name = "Crimson Glass", dark = true,
+        bg = Color(0xFF0A0B1E), card = GlassPanel, label = Color.White,
+        secondary = GlassSecondary, separator = GlassLine, track = GlassTrack,
+        tint = Color(0xFFFF5A6A), onTint = Color.White, accent = Color(0xFF6C98FF),
+        heroA = Color(0x8CE5233A), heroB = Color(0x8C2B4BD6), onHero = Color.White,
+        glass = true, sheet = Color(0xFF191C3A),
+        blobs = listOf(Color(0xFFE5233A), Color(0xFF2B4BD6), Color(0xFFFF6A3D), Color(0xFF6A3DFF)),
+        rings = true,
+    ),
+    Look(
+        id = "emerald-glass", name = "Emerald Glass", dark = true,
+        bg = Color(0xFF04130D), card = GlassPanel, label = Color.White,
+        secondary = GlassSecondary, separator = GlassLine, track = GlassTrack,
+        tint = Color(0xFF4BE39A), onTint = Color(0xFF03140B), accent = Color(0xFFF2D06B),
+        heroA = Color(0x7318B46A), heroB = Color(0x730A6B8A), onHero = Color.White,
+        glass = true, sheet = Color(0xFF0F2A1E),
+        blobs = listOf(Color(0xFF0FA968), Color(0xFF0A6B8A), Color(0xFFE7C15A), Color(0xFF14D6A0)),
+    ),
 )
 
 fun lookOf(id: String?): Look = Looks.firstOrNull { it.id == id } ?: Looks.first()
@@ -82,10 +123,11 @@ val Good = Color(0xFF34C759)
 val Warn = Color(0xFFFF9F0A)
 
 private fun scheme(l: Look): ColorScheme {
-    val soft = lerp(l.card, l.tint, 0.18f)
-    val softAccent = lerp(l.card, l.accent, 0.22f)
+    // Material surfaces (sheets, dialogs, chips) must be opaque, so they use the sheet colour.
+    val soft = lerp(l.sheet, l.tint, 0.18f)
+    val softAccent = lerp(l.sheet, l.accent, 0.22f)
     val bad = if (l.dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
-    val softBad = lerp(l.card, bad, 0.20f)
+    val softBad = lerp(l.sheet, bad, 0.20f)
     val base = if (l.dark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = l.tint, onPrimary = l.onTint,
@@ -101,9 +143,9 @@ private fun scheme(l: Look): ColorScheme {
         outline = l.secondary, outlineVariant = l.separator,
         error = bad, onError = Color.White,
         errorContainer = softBad, onErrorContainer = l.label,
-        surfaceContainerLowest = l.card, surfaceContainerLow = l.card,
-        surfaceContainer = l.card, surfaceContainerHigh = l.card,
-        surfaceContainerHighest = l.track,
+        surfaceContainerLowest = l.sheet, surfaceContainerLow = l.sheet,
+        surfaceContainer = l.sheet, surfaceContainerHigh = l.sheet,
+        surfaceContainerHighest = lerp(l.sheet, l.label, 0.10f),
     )
 }
 

@@ -310,6 +310,38 @@ class Repo private constructor(private val app: Context) {
         afterChange(result)
     }
 
+    /**
+     * Logs a payment the user confirmed after paying in their UPI app. If the notification
+     * for it was already captured, that entry is updated instead of adding a second one.
+     */
+    fun logPaid(
+        paise: Long,
+        bucket: Bucket,
+        note: String,
+        people: List<String>,
+        payee: String,
+        payeeKey: String,
+        source: String,
+        ref: String?,
+    ) = scope.launch {
+        val captured = dao.recentSimilar(paise, System.currentTimeMillis() - DEDUPE_WINDOW)
+        if (captured == null || captured.source == "manual") {
+            addSpend(paise, bucket, note, people, payee, payeeKey, source, ref)
+            return@launch
+        }
+        if (payeeKey.isNotBlank()) dao.rememberPayee(PayeeBucket(payeeKey.lowercase(), bucket.name))
+        val outing = dao.activeOuting()
+        val updated = captured.copy(
+            bucket = bucket.name,
+            payee = payee.ifBlank { captured.payee },
+            note = note.ifBlank { captured.note },
+            outingId = if (bucket == Bucket.OUTING) captured.outingId ?: outing?.id else null,
+        )
+        dao.updateTxn(updated)
+        if (people.isNotEmpty()) applySplit(updated, people)
+        afterChange(null)
+    }
+
     fun split(txn: Txn, people: List<String>) = scope.launch {
         applySplit(txn, people)
         afterChange(null)

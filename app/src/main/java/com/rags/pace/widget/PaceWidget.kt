@@ -83,7 +83,7 @@ private fun WidgetContent(state: WidgetState) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(look.card)
+            .background(look.sheet)
             .cornerRadius(24.dp)
             .padding(14.dp)
             .clickable(actionStartActivity(openAdd)),

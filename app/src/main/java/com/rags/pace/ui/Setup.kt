@@ -81,7 +81,10 @@ private fun LookSwatch(look: Look, selected: Boolean, onClick: () -> Unit) {
             Modifier
                 .size(width = 78.dp, height = 104.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(look.bg)
+                .background(
+                    if (look.blobs.size >= 2) Brush.linearGradient(listOf(look.blobs[0], look.bg, look.blobs[1]))
+                    else Brush.linearGradient(listOf(look.bg, look.bg))
+                )
                 .border(
                     width = if (selected) 3.dp else 1.dp,
                     color = if (selected) current.tint else current.separator,
@@ -162,7 +165,7 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 132.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { LargeTitle("Settings") }
