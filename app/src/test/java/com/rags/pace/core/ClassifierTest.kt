@@ -99,6 +99,17 @@ class ClassifierTest {
         assertEquals("", Classifier.upiIdIn("Paradise Biryani"))
     }
 
+    /** tools/classifier/decide.py repeats these steps to measure them; run it again if this fails after a change. */
+    @Test
+    fun decidesTheSameAsThePythonCopy() {
+        val cases = javaClass.getResource("/classifier_cases.tsv")!!.readText().trimEnd().lines().map { it.split('\t') }
+        assertTrue(cases.size > 300)
+        cases.forEach { (payee, category, source, options) ->
+            val guess = classifier.decide(payee, payeeId = Classifier.upiIdIn(payee))
+            assertEquals(payee, listOf(category, source, options), listOf(guess.category.name, guess.source.name, guess.options.joinToString(",") { it.name }))
+        }
+    }
+
     @Test
     fun worksWithoutTheModel() {
         val plain = Classifier(null)

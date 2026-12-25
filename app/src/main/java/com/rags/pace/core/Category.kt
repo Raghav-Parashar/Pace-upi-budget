@@ -163,7 +163,7 @@ object GPayImport {
     fun parse(raw: String): List<GPayEntry> {
         val text = raw
             .replace("\\u20b9", "₹").replace("\\u202f", " ").replace("\\u00a0", " ")
-            .replace("&nbsp;", " ").replace("&#8239;", " ").replace("&amp;", "&")
+            .replace("&nbsp;", " ").replace("&#8239;", " ").replace("&#39;", "'").replace("&amp;", "&")
             .replace('\u202f', ' ').replace('\u00a0', ' ')
             .replace(Regex("<[^>]+>"), "\n")
         return entry.findAll(text).mapNotNull { m ->

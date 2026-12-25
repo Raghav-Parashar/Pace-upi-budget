@@ -73,6 +73,12 @@ class GPayImportTest {
     }
 
     @Test
+    fun readsApostrophesInNames() {
+        val html = "<div>Paid ₹349.00 to Domino&#39;s Pizza using Bank Account XXXXXX3092<br>Oct 16, 2024, 8:25:11 AM GMT+05:30</div>"
+        assertEquals("Domino's Pizza", GPayImport.parse(html).single().payee)
+    }
+
+    @Test
     fun ignoresFilesWithoutPayments() {
         assertTrue(GPayImport.parse("<html><body>Searched for budget apps</body></html>").isEmpty())
     }

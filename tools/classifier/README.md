@@ -13,6 +13,25 @@ Builds `app/src/main/assets/payee_model.bin`, the small model that guesses a cat
 
 Run `train.py` again after changing the brand or keyword lists: they affect the confidence cutoff.
 
+## Score it on your own payments
+
+    python3 real_payments.py            # needs only Python 3 on a Mac or Linux, no packages
+
+1. Get your Google Pay history from https://takeout.google.com: deselect all, tick Google Pay, create the
+   export and download it. The script looks in Downloads, or give it the path of the zip or the folder.
+2. Up to 200 payees come up in random order. Press a key for what each was usually for. Pace's guess is hidden.
+   Stop whenever you like; answers are saved after every key and it carries on from there next time.
+3. It prints how many Pace would have filed, how many of those were right, and how often the right answer was one
+   of the two buttons. `--score` prints the totals again, without names.
+
+Each payee counts once, because Pace remembers a payee after the first answer. Your history and answers stay in
+`data/real/`, which git ignores. Use them only for measuring: a model trained on them can no longer be scored on
+them. The export has no shop QR codes, so this tests names only.
+
+`decide.py` holds the app's decision steps in Python, for this and for `train.py`. A unit test checks that Kotlin
+decides the same. After changing the brand or keyword lists, run `train.py`, or `python3 decide.py` if that test
+is all you need to refresh.
+
 ## Accuracy on Hyderabad shop names, which the measured model never saw (25 December 2026)
 
 | | |

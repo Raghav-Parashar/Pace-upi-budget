@@ -8,57 +8,22 @@ three cities the model has not seen, the result is measured on Hyderabad, and on
 model trained on every city with that cutoff.
 """
 import pathlib
-import re
 import struct
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 
+import decide
 import names
 import people
-
-APP = names.HERE.parent.parent / "app" / "src"
-MODEL = APP / "main" / "assets" / "payee_model.bin"
-CASES = APP / "test" / "resources" / "payee_model_cases.tsv"
+from decide import keyword
 
 TUNING = ("pune", "lucknow", "kochi")
 TEST = "hyderabad"
 PRECISION = 0.95  # of the payments Pace files without asking, how many must be right
 FEATURES = 20_000
 PEOPLE = 4_000
-
-
-def keyword_rules() -> tuple[list, list]:
-    """The app's own brand and keyword lists, read from Category.kt so there is one copy of them."""
-    source = (APP / "main/java/com/rags/pace/core/Category.kt").read_text()
-
-    def block(start: str) -> list[tuple[str, list[str]]]:
-        text = source[source.index(start):]
-        text = text[:text.index("\n    )\n")]
-        return [(c, re.findall(r'"([^"]+)"', body))
-                for c, body in re.findall(r"Category\.([A-Z]+) to listOf\((.*?)\n        \)", text, re.S)]
-    return block("val brands"), block("val rules")
-
-
-BRANDS, RULES = keyword_rules()
-LONGEST = sorted(((name, c) for c, listed in BRANDS for name in listed), key=lambda pair: -len(pair[0]))
-
-
-def keyword(name: str) -> str | None:
-    """Categorizer.match, for measuring the whole pipeline."""
-    words = name.split()
-
-    def has(key: str, inside_from: int) -> bool:
-        if f" {key} " in f" {name} ":
-            return True
-        whole = key.replace(" ", "")
-        return len(key) >= inside_from and (any(whole in w for w in words) or any(
-            "".join(words[i:j]) == whole for i in range(len(words)) for j in range(i + 2, len(words) + 1)))
-    for key, category in LONGEST:
-        if has(key, 6):
-            return category
-    return next((c for c, keys in RULES if any(has(key, 5) for key in keys)), None)
 
 
 def squash(name: str) -> str:
@@ -158,16 +123,17 @@ def main() -> None:
 
     everything = {n: c for t in shops for n, c in shops[t].items()}
     shipped = Model(everything)
-    shipped.write(MODEL, cutoff)
-    print(f"Shipped model: {len(everything)} names, {MODEL.stat().st_size / 1024:.0f} KB")
+    shipped.write(decide.MODEL, cutoff)
+    print(f"Shipped model: {len(everything)} names, {decide.MODEL.stat().st_size / 1024:.0f} KB")
 
     # Names and expected answers for PayeeModelTest, so the Kotlin copy of the maths cannot drift.
     sample = sorted(test)[::17] + strangers[::50] + ["paytmqr", "a", "zzzz qqqq", "sri sai sri sai sri sai"]
     lines = []
     for name, chance in zip(sample, shipped.probabilities(sample)):
         lines.append(f"{name}\t{shipped.labels[chance.argmax()]}\t{chance.max():.5f}")
-    CASES.parent.mkdir(parents=True, exist_ok=True)
-    CASES.write_text("\n".join(lines) + "\n")
+    decide.MODEL_CASES.parent.mkdir(parents=True, exist_ok=True)
+    decide.MODEL_CASES.write_text("\n".join(lines) + "\n")
+    decide.write_cases()
 
 
 if __name__ == "__main__":

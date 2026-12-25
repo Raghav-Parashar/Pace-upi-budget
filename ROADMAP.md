@@ -94,7 +94,8 @@ statement" and bank statements.
 
 ## Next, in the order I would build them
 
-- Measure categories on about 200 real, hand-labelled payments, then add the amount and
+- Measure categories on about 200 real, hand-labelled payees
+  (`tools/classifier/real_payments.py`), then add the amount and
   time of day as clues if they help.
 - Capture tuned to DCB Bank's and Google Pay's real messages. Needs the capture
   log from a week of use.
