@@ -157,8 +157,8 @@ fun SettingsScreen(
                     "No Google Pay payments were found in that file. Pick the file named My Activity from the Google Pay folder of your Takeout download."
                 } else {
                     val result = repo.importGPay(entries)
-                    "Read ${entries.size} entries. Added ${result.added} payments, skipped ${result.duplicates} that were " +
-                        "already logged and ${result.incoming} that were money coming in."
+                    "Read ${entries.size} entries. Added ${result.added}, of which ${result.incoming} were money coming in. " +
+                        "Skipped ${result.duplicates} that were already logged."
                 }
             }
         }
@@ -233,7 +233,13 @@ fun SettingsScreen(
 
         item { GroupHeader("For split requests") }
         item { Field("Your UPI ID (optional)", upiId, rupee = false, number = false) { upiId = it } }
-        item { Field("Your name as friends know it (optional)", upiName, rupee = false, number = false) { upiName = it } }
+        item {
+            Field("Your name as friends know it (optional)", upiName, rupee = false, number = false) { upiName = it }
+            Text(
+                "If this is your full name, payments to and from it count as moving your own money, not as spending or money in.",
+                fontSize = 13.sp, color = secondary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            )
+        }
         item {
             Button(
                 enabled = valid,

@@ -124,6 +124,7 @@ data class Ui(
 ) {
     val cycleTxns: List<Txn> =
         txns.filter { val d = it.localDate(); !d.isBefore(snap.cycleStart) && !d.isAfter(snap.cycleEnd) }
+    val receivedPaise: Long = cycleTxns.filter { it.isIncome }.sumOf { it.amountPaise }
     val openSplits: List<Split> = splits.filter { it.settledMillis == null }
     val owedPaise: Long = openSplits.sumOf { it.paise }
     val streak: Int = BudgetEngine.streak(config, txns.spends(), today)

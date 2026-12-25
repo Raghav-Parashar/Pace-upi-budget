@@ -111,7 +111,7 @@ fun ImpactCard(ui: Ui, repo: Repo, mine: Long, each: Long, friends: Int, bucket:
 fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
     val context = LocalContext.current
     val splits = ui.splitsOf(txn)
-    val topUp = txn.kind == Txn.KIND_TOPUP
+    val spend = txn.kind == Txn.KIND_SPEND
     var friends by remember(txn.id) { mutableIntStateOf(0) }
     var names by remember(txn.id) { mutableStateOf("") }
     val time = remember { SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()) }
@@ -134,7 +134,7 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
         ) {
             Column {
                 Text(
-                    (if (topUp) "+" else "") + rupees(txn.amountPaise),
+                    (if (txn.isIncome) "+" else "") + rupees(txn.amountPaise),
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -176,7 +176,9 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                 FilledTonalButton(onClick = { newPaise?.let { repo.edit(txn, it, editNote.trim()) } }) { Text("Save changes") }
             }
 
-            if (!topUp) {
+            if (!spend) MoneyInChoices(txn, repo)
+
+            if (spend) {
                 Text("Category", style = MaterialTheme.typography.labelLarge)
                 val guess = ui.guessOf(txn)
                 val current = guess.category
@@ -254,6 +256,7 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                     TextButton(onClick = { repo.split(txn, emptyList()) }) { Text("Remove split") }
                 }
                 HorizontalDivider()
+                TextButton(onClick = { repo.setOwnAccount(txn, true) }) { Text("This is my own account") }
             }
 
             TextButton(
@@ -351,6 +354,42 @@ fun StartOutingDialog(ui: Ui, onDismiss: () -> Unit, onStart: (String, Long) -> 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** For anything that is not a spend: what the money was, in the user's words. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MoneyInChoices(txn: Txn, repo: Repo) {
+    @Composable
+    fun Choice(text: String, selected: Boolean, onClick: () -> Unit) =
+        FilterChip(selected = selected, onClick = { if (!selected) onClick() }, label = { Text(text) })
+    // An entry with no sender stands alone; the rest are remembered by name.
+    val everyEntry = if (txn.payee.isBlank()) "" else " Applies to every entry named ${txn.payee}."
+    if (txn.kind != Txn.KIND_REPAID) {
+        Text("Count this as", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (txn.kind == Txn.KIND_OWN_OUT) {
+                Choice("Spending", false) { repo.setOwnAccount(txn, false) }
+            } else {
+                Choice("Money in", txn.kind == Txn.KIND_IN) {
+                    if (txn.isOwn) repo.setOwnAccount(txn, false) else repo.setAddsToBudget(txn.id, false)
+                }
+                if (!txn.isOwn) Choice("Added to budget", txn.kind == Txn.KIND_TOPUP) { repo.setAddsToBudget(txn.id, true) }
+            }
+            Choice("My own account", txn.isOwn) { repo.setOwnAccount(txn, true) }
+        }
+    }
+    Text(
+        when (txn.kind) {
+            Txn.KIND_REPAID -> "This settled a friend's share of a split bill."
+            Txn.KIND_TOPUP -> "This was added to the month's Buffer."
+            Txn.KIND_IN -> "Your budget stays the same unless you add this to it."
+            else -> "Moving money between your own accounts is neither spending nor money in.$everyEntry"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    HorizontalDivider()
 }
 
 @Composable

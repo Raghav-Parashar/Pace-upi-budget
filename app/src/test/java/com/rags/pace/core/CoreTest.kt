@@ -167,6 +167,64 @@ class CaptureParserTest {
     }
 
     @Test
+    fun readsCreditCardEmails() {
+        val email = "A payment was made using your Credit Card\nDear Customer, Greetings from HDFC Bank. We would like to inform you that " +
+            "Rs. 399.00 has been debited from your HDFC Bank Credit Card ending 0000 towards "
+        assertEquals(ParsedPayment(39_900, true, "SOMEAPP *PRO SUBSCR", null), CaptureParser.parse(email + "SOMEAPP *PRO SUBSCR on 04 Dec, 2026 at 19:08"))
+        assertEquals("CITY BOOKS", CaptureParser.parse(email + "CITY BOOKS on 04 Dec, 2026 at 19:08")!!.payee)
+        assertEquals(null, CaptureParser.parse("Rs.50.00 is debited from your account ending 0000 towards VPA ****00@ybl on 04-12-26")!!.payee)
+    }
+
+    @Test
+    fun namesWhoSentTheMoney() {
+        fun from(text: String) = CaptureParser.parse(text)!!.also { assertFalse(it.isDebit) }
+        val hdfc = "View: Account update for your HDFC Bank A/c\nDear Customer, Greetings from HDFC Bank! We're writing to inform you that " +
+            "Rs.500.00 has been successfully credited to your HDFC Bank account ending in 0000. Transaction Details: a. Date: 07-12-26"
+        assertEquals(ParsedPayment(50_000, false, null, null), from("$hdfc b"))
+        assertEquals(
+            ParsedPayment(50_000, false, "ASHA RAO", "600000000001"),
+            from("$hdfc b. Sender: ASHA RAO (VPA: ******0000@waaxis) c. UPI Reference No.: 600000000001 Need Help?"),
+        )
+        val slice = "Received ₹19 in your slice account\nHi RAVI, You have received ₹19 via UPI in your slice bank account xx0000. " +
+            "Avl. Bal. ₹700.15 Transaction date 07-Dec-26 From RAGHU RAO RRN 600000000002 Best, Team slice"
+        assertEquals(ParsedPayment(1_900, false, "RAGHU RAO", "600000000002"), from(slice))
+        assertEquals("slice", from("You have received ₹300 in your slice bank a/c xx0000. Sender Name slice Ref No. 600000000003 Reach out to our team").payee)
+        assertEquals(
+            ParsedPayment(1_000, false, "*07-1@okaxis", "600000000004"),
+            from("Credit Alert!\nRs.10.00 credited to HDFC Bank A/c XX0000 on 23-12-26 from VPA *07-1@okaxis (UPI 600000000004)"),
+        )
+        assertEquals(
+            "NORTH EAST SMALL FINANCE BANK",
+            from("Rs. 3,000 received in A/c xx0000 on 25-Jul-26 from NORTH EAST SMALL FINANCE BANK via IMPS (Ref ID: 600000000005)").payee,
+        )
+        assertEquals("friend@oksbi", from("Rs.200 credited to your a/c XX1234 from friend@oksbi").payee)
+        assertEquals("Aman", from("Google Pay\nAman paid you ₹216.50").payee)
+    }
+
+    @Test
+    fun shopReceiptsAndOffersAreNotMoneyIn() {
+        assertNull(CaptureParser.parse("We have received your payment of ₹433. UPI Ref 600000000006"))
+        assertNull(CaptureParser.parse("Payment received! ₹433 for order 12"))
+        assertNotNull(CaptureParser.parse("Payment received from Aman ₹433"))
+        assertNull(CaptureParser.parse("₹100 cashback will be credited to your account"))
+        assertFalse(CaptureParser.namesAccount("You have received a ₹100 voucher in your account"))
+        assertTrue(CaptureParser.namesAccount("credited to your HDFC Bank account ending in 0000"))
+        assertTrue(CaptureParser.namesAccount("in your slice bank a/c xx0000."))
+    }
+
+    @Test
+    fun knowsTheUsersOwnAccounts() {
+        fun mine(name: String, upi: String = "", marked: Set<String> = emptySet(), me: String = "Ravi Rao") = OwnAccounts.isMine(name, upi, marked, me)
+        assertTrue(mine("RAVI  RAO"))
+        assertTrue(mine("Rao Ravi"))
+        assertFalse(mine("Ravi Kumar Rao"))
+        assertFalse("a first name alone is shared by too many people", mine("Ravi", me = "Ravi"))
+        assertFalse(mine("", me = ""))
+        assertTrue(mine("My Savings", marked = setOf("my savings")))
+        assertTrue(mine("Anyone", upi = "ravi@slc", marked = setOf("ravi@slc")))
+    }
+
+    @Test
     fun bankDebitSms() {
         val p = CaptureParser.parse(
             "Your A/c XX1234 is debited for Rs 433.00 on 19-12-26 and credited to paradise@okaxis. UPI Ref no 634512345678"

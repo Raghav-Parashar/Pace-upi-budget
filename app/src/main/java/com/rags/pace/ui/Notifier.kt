@@ -46,13 +46,13 @@ object Notifier {
     const val ACTION_BUCKET = "com.rags.pace.SET_BUCKET"
     const val ACTION_CATEGORY = "com.rags.pace.SET_CATEGORY"
     const val ACTION_TOPUP = "com.rags.pace.TOPUP"
+    const val ACTION_OWN = "com.rags.pace.OWN_ACCOUNT"
     const val ACTION_END_OUTING = "com.rags.pace.END_OUTING"
     const val ACTION_START_OUTING = "com.rags.pace.START_OUTING"
     private const val SUGGEST_ID = 9003
     const val EXTRA_TXN = "txn"
     const val EXTRA_BUCKET = "bucket"
     const val EXTRA_CATEGORY = "category"
-    const val EXTRA_PAISE = "paise"
     const val EXTRA_NOTIFICATION = "nid"
 
     private fun allowed(context: Context): Boolean =
@@ -191,21 +191,25 @@ object Notifier {
         post(context, SUGGEST_ID, notification)
     }
 
+    /** Takes down the notification of an entry that no longer counts as a payment. */
+    fun cancelPayment(context: Context, id: Long) = NotificationManagerCompat.from(context).cancel(id.toInt())
+
     fun cancelOuting(context: Context) = NotificationManagerCompat.from(context).cancel(OUTING_ID)
 
-    /** Money arrived that matches no open split: ask whether it is extra budget. */
-    fun moneyIn(context: Context, paise: Long) {
+    /** Money arrived that settles no split. It is logged already; the buttons say what it was. */
+    fun moneyIn(context: Context, txn: Txn) {
         if (!allowed(context)) return
         channel(context, PAYMENTS, "Payments", NotificationManager.IMPORTANCE_DEFAULT)
-        val id = (System.currentTimeMillis() % 100_000).toInt() + 100_000
-        val intent = Intent(ACTION_TOPUP).putExtra(EXTRA_PAISE, paise).putExtra(EXTRA_NOTIFICATION, id)
+        val id = txn.id.toInt()
+        fun choice(name: String) = Intent(name).putExtra(EXTRA_TXN, txn.id).putExtra(EXTRA_NOTIFICATION, id)
         val notification = NotificationCompat.Builder(context, PAYMENTS)
             .setSmallIcon(R.drawable.ic_pace)
-            .setContentTitle("${rupees(paise)} received")
-            .setContentText("Add it to this month's budget?")
+            .setContentTitle("${rupees(txn.amountPaise)} received" + if (txn.payee.isBlank()) "" else " from ${txn.payee}")
+            .setContentText("Logged as money in. Add it to this month's budget?")
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
-            .addAction(0, "Add as top-up", action(context, id, intent))
+            .addAction(0, "Add to budget", action(context, id * 10, choice(ACTION_TOPUP)))
+            .addAction(0, "My own account", action(context, id * 10 + 1, choice(ACTION_OWN)))
             .build()
         post(context, id, notification)
     }
@@ -246,10 +250,8 @@ class ActionReceiver : BroadcastReceiver() {
             Notifier.ACTION_CATEGORY -> Category.of(intent.getStringExtra(Notifier.EXTRA_CATEGORY))?.let {
                 repo.setCategoryById(intent.getLongExtra(Notifier.EXTRA_TXN, -1), it.name)
             }
-            Notifier.ACTION_TOPUP -> {
-                val paise = intent.getLongExtra(Notifier.EXTRA_PAISE, 0)
-                if (paise > 0) repo.addTopUp(paise, "Money received")
-            }
+            Notifier.ACTION_TOPUP -> repo.setAddsToBudget(intent.getLongExtra(Notifier.EXTRA_TXN, -1), true)
+            Notifier.ACTION_OWN -> repo.setOwnAccountById(intent.getLongExtra(Notifier.EXTRA_TXN, -1))
             Notifier.ACTION_END_OUTING -> repo.endOuting()
             Notifier.ACTION_START_OUTING -> repo.startOutingFromRecent()
         }

@@ -515,14 +515,14 @@ private fun SignalHero(ui: Ui, f: Facts) {
 @Composable
 fun TxnRow(txn: Txn, ui: Ui, onClick: (Txn) -> Unit) {
     val look = LocalLook.current
-    val topUp = txn.kind == Txn.KIND_TOPUP
+    val spend = txn.kind == Txn.KIND_SPEND
     val split = ui.splitsOf(txn)
     Row(
         Modifier.fillMaxWidth().pressable(haptic = false) { onClick(txn) }.padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (topUp) {
+        if (txn.isIncome) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(look.tint), contentAlignment = Alignment.Center) {
                 Icon(PaceIcons.Plus, contentDescription = null, tint = look.onTint, modifier = Modifier.size(18.dp))
             }
@@ -532,8 +532,16 @@ fun TxnRow(txn: Txn, ui: Ui, onClick: (Txn) -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(txn.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val details = buildList {
-                add(if (topUp) "Added to budget" else ui.categoryOf(txn).label)
-                if (!topUp) add(com.rags.pace.core.Bucket.of(txn.bucket).label)
+                add(
+                    when (txn.kind) {
+                        Txn.KIND_SPEND -> ui.categoryOf(txn).label
+                        Txn.KIND_TOPUP -> "Added to budget"
+                        Txn.KIND_REPAID -> "Paid you back"
+                        Txn.KIND_IN -> "Money in"
+                        else -> "Own account, not counted"
+                    }
+                )
+                if (spend) add(com.rags.pace.core.Bucket.of(txn.bucket).label)
                 add(ui.timeOf(txn))
                 if (split.isNotEmpty()) add("split ${split.size + 1} ways")
             }
@@ -541,9 +549,9 @@ fun TxnRow(txn: Txn, ui: Ui, onClick: (Txn) -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                (if (topUp) "+" else "") + rupees(txn.sharePaise),
+                (if (txn.isIncome) "+" else "") + rupees(txn.sharePaise),
                 fontFamily = Grotesk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                color = if (topUp) look.tintText else look.label,
+                color = if (txn.isIncome) look.tintText else if (spend) look.label else look.secondary,
             )
             if (txn.sharePaise != txn.amountPaise) Text("of ${rupees(txn.amountPaise)}", fontSize = 12.sp, color = look.secondary)
         }

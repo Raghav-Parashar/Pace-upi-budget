@@ -31,7 +31,7 @@ data class Txn(
     val source: String,
     val ref: String? = null,
     val outingId: Long? = null,
-    /** "spend", or "topup" for extra money received that adds to the budget. */
+    /** One of the KIND_ values below. Only a spend counts as spending, and only a top-up changes the budget. */
     val kind: String = KIND_SPEND,
     /** UPI ID of the payee, when known. Blank otherwise. */
     @ColumnInfo(defaultValue = "") val payeeId: String = "",
@@ -46,11 +46,37 @@ data class Txn(
     val autoSource: String? = null,
     val autoConfidence: Float? = null,
 ) {
-    val label: String get() = payee.ifBlank { note }.ifBlank { if (kind == KIND_TOPUP) "Top-up" else Classifier.NAMELESS }
+    val label: String get() = payee.ifBlank { note }.ifBlank {
+        when (kind) {
+            KIND_SPEND, KIND_OWN_OUT -> Classifier.NAMELESS
+            KIND_TOPUP -> "Top-up"
+            else -> "Money received"
+        }
+    }
+
+    /** Money that came to the user from somebody else. */
+    val isIncome: Boolean get() = kind == KIND_IN || kind == KIND_TOPUP || kind == KIND_REPAID
+
+    /** Moved between the user's own accounts: neither spent nor received. */
+    val isOwn: Boolean get() = kind == KIND_OWN_OUT || kind == KIND_OWN_IN
 
     companion object {
         const val KIND_SPEND = "spend"
+
+        /** Money received that adds to the budget. */
         const val KIND_TOPUP = "topup"
+
+        /** Money received that leaves the budget alone, which is how every credit starts. */
+        const val KIND_IN = "in"
+
+        /** Money received that settled a friend's share of a split bill. */
+        const val KIND_REPAID = "repaid"
+        const val KIND_OWN_OUT = "own_out"
+        const val KIND_OWN_IN = "own_in"
+
+        /** What an earlier entry must be for a new debit, or a new credit, to be the same payment again. */
+        val SAME_AS_DEBIT = listOf(KIND_SPEND, KIND_OWN_OUT)
+        val SAME_AS_CREDIT = listOf(KIND_IN, KIND_TOPUP, KIND_REPAID, KIND_OWN_IN, KIND_OWN_OUT)
     }
 }
 
@@ -112,11 +138,11 @@ interface PaceDao {
     @Delete
     suspend fun deleteTxn(t: Txn)
 
-    @Query("SELECT COUNT(*) FROM Txn WHERE ref = :ref")
-    suspend fun countByRef(ref: String): Int
+    @Query("SELECT * FROM Txn WHERE ref = :ref ORDER BY id LIMIT 1")
+    suspend fun byRef(ref: String): Txn?
 
-    @Query("SELECT COUNT(*) FROM Txn WHERE kind = 'spend' AND amountPaise = :paise AND timeMillis BETWEEN :from AND :to")
-    suspend fun countSimilar(paise: Long, from: Long, to: Long): Int
+    @Query("SELECT * FROM Txn WHERE kind IN (:kinds) AND amountPaise = :paise AND timeMillis BETWEEN :from AND :to ORDER BY id")
+    suspend fun similar(paise: Long, from: Long, to: Long, kinds: List<String>): List<Txn>
 
     @Query("SELECT * FROM Txn WHERE kind = 'spend' AND amountPaise = :paise AND timeMillis >= :since ORDER BY timeMillis DESC LIMIT 1")
     suspend fun recentSimilar(paise: Long, since: Long): Txn?

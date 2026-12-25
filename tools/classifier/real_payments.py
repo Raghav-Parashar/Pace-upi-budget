@@ -39,10 +39,10 @@ DATE = re.compile(r"(?P<y>\d{4})-(?P<m>\d{2})-\d{2}T|(?P<mon>[A-Z][a-z]{2})[a-z]
 AMOUNT = re.compile(r"(?i)(?<![A-Za-z])(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)")
 CREDIT = re.compile(r"(?i)\b(credited|received|paid you|sent you|refund(?:ed)?)\b")
 DEBIT = re.compile(r"(?i)\b(debited|you paid|paid|sent|spent|withdrawn|payment of)\b")
-NOT_A_PAYMENT = re.compile(r"(?i)\b(otp|one time password|requested|request from|will be debited|is due|due on)\b")
-PAYEE = re.compile(r"(?i)\b(?:to|towards|at)\s+(?:VPA\s+)?([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|rrn|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)")
+NOT_A_PAYMENT = re.compile(r"(?i)\b(otp|one time password|requested|request from|(?:will|to) be (?:debited|credited|refunded)|is due|due on)\b")
+PAYEE = re.compile(r"(?i)\b(?:to|towards|at)\s+(?:VPA\s+)?((?!(?:inform|your?|VPA)\b)[A-Za-z0-9][A-Za-z0-9 .&@_'*-]{1,39}?)(?=\s+(?:on|via|ref|rrn|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)")
 NAME_AFTER_VPA = re.compile(r"(?i)\b(?:to|towards)\s+VPA\s+[A-Za-z0-9.*_-]+@[A-Za-z0-9]+\s+(?:\(([^()\n]{1,80})\)|(?!on\b)([^()\n]{1,80}?)(?=\s+on\b))")
-REF = re.compile(r"(?i)(?:upi\s*ref(?:erence)?(?:\s*no)?|ref(?:erence)?(?:\s*(?:no|id))?|rrn|utr)\.?[:\s-]*([0-9]{9,14})")
+REF = re.compile(r"(?i)(?:upi(?:\s*ref(?:erence)?(?:\s*no)?)?|ref(?:erence)?(?:\s*(?:no|id))?|rrn|utr)\.?[:\s-]*([0-9]{9,14})")
 BANK_WORDS = re.compile(r"(?i)\b(debited|credited|upi|a/c|acct|account|txn|transaction)\b")
 MESSAGE_DATE = re.compile(r"(?i)\b(?:on|date)\s+(\d{1,2})[-/](\d{1,2}|[a-z]{3})[-/](\d{2,4})\b")
 

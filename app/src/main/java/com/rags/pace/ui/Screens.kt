@@ -68,18 +68,23 @@ fun ActivityScreen(ui: Ui, repo: Repo, onTxn: (Txn) -> Unit) {
     val dayFormat = remember { DateTimeFormatter.ofPattern("EEEE d MMM", Locale.getDefault()) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<Category?>(null) }
+    var moneyIn by remember { mutableStateOf(false) }
 
     val shown = ui.cycleTxns.filter { txn ->
         val q = query.trim()
         val matchesText = q.isEmpty() || txn.label.contains(q, ignoreCase = true) || txn.note.contains(q, ignoreCase = true)
         val matchesCategory = filter == null || (txn.kind == Txn.KIND_SPEND && ui.categoryOf(txn) == filter)
-        matchesText && matchesCategory
+        matchesText && matchesCategory && (!moneyIn || txn.isIncome)
     }
     val byDay = shown.groupBy { it.localDate() }.toList().sortedByDescending { it.first }
     val used = ui.cycleTxns.filter { it.kind == Txn.KIND_SPEND }.map { ui.categoryOf(it) }.distinct()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(key = "title") { LargeTitle("Activity", "${rupees(ui.snap.spentTotalPaise)} spent this month") }
+        item(key = "title") { LargeTitle(
+                "Activity",
+                if (ui.receivedPaise == 0L) "${rupees(ui.snap.spentTotalPaise)} spent this month"
+                else "${rupees(ui.snap.spentTotalPaise)} spent, ${rupees(ui.receivedPaise)} received this month",
+            )  }
         item(key = "search") {
             Row(
                 Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(look.card).padding(horizontal = 16.dp),
@@ -106,17 +111,19 @@ fun ActivityScreen(ui: Ui, repo: Repo, onTxn: (Txn) -> Unit) {
                 }
             }
         }
-        if (used.size > 1) {
+        val received = ui.cycleTxns.any { it.isIncome }
+        if (used.size > 1 || received) {
             item(key = "filters") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("All", filter == null) { filter = null }
+                    Pill("All", filter == null && !moneyIn) { filter = null; moneyIn = false }
+                    if (received) Pill("Money in", moneyIn) { moneyIn = !moneyIn; filter = null }
                     used.forEach { category ->
-                        Pill(category.label, filter == category) { filter = if (filter == category) null else category }
+                        Pill(category.label, filter == category) { filter = if (filter == category) null else category; moneyIn = false }
                     }
                 }
             }
         }
-        if (ui.openSplits.isNotEmpty() && query.isBlank() && filter == null) {
+        if (ui.openSplits.isNotEmpty() && query.isBlank() && filter == null && !moneyIn) {
             item(key = "owed") { FriendsGroup(ui, repo) }
         }
         if (byDay.isEmpty()) {
@@ -135,7 +142,10 @@ fun ActivityScreen(ui: Ui, repo: Repo, onTxn: (Txn) -> Unit) {
                         date.format(dayFormat).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.6.sp, color = look.secondary, modifier = Modifier.weight(1f),
                     )
-                    Text(rupees(total), fontFamily = Grotesk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = look.soft)
+                    val came = list.filter { it.isIncome }.sumOf { it.amountPaise }
+                    if (came > 0) Text("+${rupees(came)}", fontFamily = Grotesk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = look.tintText)
+                    if (came > 0 && total > 0) Spacer(Modifier.width(10.dp))
+                    if (came == 0L || total > 0) Text(rupees(total), fontFamily = Grotesk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = look.soft)
                 }
                 Column {
                     list.forEachIndexed { index, txn ->
@@ -207,6 +217,34 @@ private fun AskPill(ui: Ui) {
     }
 }
 
+/** What came in this month and from whom, with moves between the user's own accounts left out. */
+@Composable
+private fun MoneyInGroup(ui: Ui) {
+    val look = LocalLook.current
+    val senders = ui.cycleTxns.filter { it.isIncome }.groupBy { it.label }
+        .map { (name, list) -> Triple(name, list.sumOf { it.amountPaise }, list.size) }
+        .sortedByDescending { it.second }
+    val rows = senders.take(4) + senders.drop(4).takeIf { it.isNotEmpty() }
+        ?.let { rest -> listOf(Triple("${rest.size} more", rest.sumOf { it.second }, 1)) }.orEmpty()
+    GroupHeader("Money in this month")
+    Group {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
+            Text("Received", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("+${rupees(ui.receivedPaise)}", fontFamily = Grotesk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = look.tintText)
+        }
+        rows.forEach { (name, paise, count) ->
+            RowDivider()
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp)) {
+                Text(
+                    if (count > 1) "$name · $count times" else name,
+                    fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(rupees(paise), fontFamily = Grotesk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
 @Composable
 fun InsightsScreen(ui: Ui, onApplySplit: (Config) -> Unit) {
     val look = LocalLook.current
@@ -265,6 +303,8 @@ fun InsightsScreen(ui: Ui, onApplySplit: (Config) -> Unit) {
         } else {
             item { Text("Nothing spent yet this month. Categories appear here after your first spend.", fontSize = 15.sp, color = look.secondary) }
         }
+
+        if (ui.receivedPaise > 0) item { MoneyInGroup(ui) }
 
         item {
             Row(Modifier.padding(top = 12.dp, bottom = 12.dp)) {

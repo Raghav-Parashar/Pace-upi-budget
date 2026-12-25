@@ -19,6 +19,8 @@ import com.rags.pace.core.Config
 import com.rags.pace.core.Credit
 import com.rags.pace.core.GPayEntry
 import com.rags.pace.core.Impact
+import com.rags.pace.core.OwnAccounts
+import com.rags.pace.core.ParsedPayment
 import com.rags.pace.core.Snapshot
 import com.rags.pace.core.Spend
 import com.rags.pace.ui.Notifier
@@ -117,6 +119,16 @@ class Prefs private constructor(context: Context) {
         limitState.value = updated
     }
 
+    private val ownState = MutableStateFlow(sp.getStringSet("ownAccounts", emptySet()).orEmpty().toSet())
+
+    /** Payees the user marked as their own accounts, by lower-cased UPI ID or name. */
+    val ownAccounts: StateFlow<Set<String>> = ownState
+
+    fun setOwnAccounts(keys: Set<String>) {
+        sp.edit().putStringSet("ownAccounts", keys).apply()
+        ownState.value = keys
+    }
+
     private val payAppState = MutableStateFlow(sp.getString("payApp", "gpay").orEmpty())
     // Anyone who already had Pace before first-run setup existed skips it.
     private val onboardedState = MutableStateFlow(
@@ -173,6 +185,7 @@ class Prefs private constructor(context: Context) {
             .put("categories", JSONObject(categoryState.value))
             .put("limits", JSONObject(limitState.value.mapValues { it.value }))
             .put("planned", planned)
+            .put("ownAccounts", JSONArray(ownState.value))
     }
 
     fun fromJson(o: JSONObject) {
@@ -199,6 +212,9 @@ class Prefs private constructor(context: Context) {
         val catMap = if (cats == null) emptyMap() else cats.keys().asSequence().associateWith { cats.getString(it) }
         sp.edit().putStringSet("categories", catMap.map { (key, value) -> "$value|$key" }.toSet()).apply()
         categoryState.value = catMap
+        // Missing from backups made before money in was tracked.
+        val own = o.optJSONArray("ownAccounts")
+        setOwnAccounts(if (own == null) emptySet() else (0 until own.length()).map { own.getString(it) }.toSet())
         val lim = o.optJSONObject("limits")
         val limMap = if (lim == null) emptyMap() else lim.keys().asSequence().associateWith { lim.getLong(it) }
         sp.edit().putStringSet("limits", limMap.map { (key, value) -> "$key|$value" }.toSet()).apply()
@@ -275,6 +291,7 @@ fun List<Txn>.spends(): List<Spend> =
 fun List<Txn>.credits(): List<Credit> =
     filter { it.kind == Txn.KIND_TOPUP }.map { Credit(it.localDate(), it.amountPaise) }
 
+/** [added] counts every new entry; [incoming] says how many of those were money received. */
 data class ImportResult(val added: Int, val duplicates: Int, val incoming: Int)
 
 /** What the home-screen widget needs in one read. */
@@ -504,6 +521,92 @@ class Repo private constructor(private val app: Context) {
         afterChange(null)
     }
 
+    private fun isMine(name: String, upiId: String): Boolean =
+        OwnAccounts.isMine(name, upiId, prefs.ownAccounts.value, prefs.profile.value.name)
+
+    /** Switches money received between adding to the budget and leaving it alone. */
+    fun setAddsToBudget(id: Long, adds: Boolean) = scope.launch {
+        val txn = dao.txnById(id)?.takeIf { it.kind == Txn.KIND_IN || it.kind == Txn.KIND_TOPUP } ?: return@launch
+        dao.updateTxn(txn.copy(kind = if (adds) Txn.KIND_TOPUP else Txn.KIND_IN))
+        afterChange(null)
+    }
+
+    fun setOwnAccountById(id: Long) = scope.launch { dao.txnById(id)?.let { markOwn(it, true) } }
+
+    fun setOwnAccount(txn: Txn, own: Boolean) = scope.launch { markOwn(txn, own) }
+
+    /** Remembers whether this payee is the user's own account and applies it to every entry with them. */
+    private suspend fun markOwn(txn: Txn, own: Boolean) {
+        val same = if (txn.payee.isBlank()) listOf(txn) else {
+            val keys = Classifier.keysFor(txn.payee, txn.payeeId).toSet()
+            prefs.setOwnAccounts(if (own) prefs.ownAccounts.value + keys else prefs.ownAccounts.value - keys)
+            dao.allTxns().filter { other -> Classifier.keysFor(other.payee, other.payeeId).any { it in keys } }
+        }
+        same.forEach { t ->
+            when {
+                own && t.kind == Txn.KIND_SPEND -> makeOwnOut(t)
+                own && (t.kind == Txn.KIND_IN || t.kind == Txn.KIND_TOPUP) -> dao.updateTxn(t.copy(kind = Txn.KIND_OWN_IN))
+                !own && t.kind == Txn.KIND_OWN_OUT -> dao.updateTxn(filed(t.copy(kind = Txn.KIND_SPEND)))
+                !own && t.kind == Txn.KIND_OWN_IN -> dao.updateTxn(t.copy(kind = Txn.KIND_IN))
+            }
+        }
+        afterChange(null)
+    }
+
+    /** A spend that turned out to be a move between accounts leaves its outing and any split behind. */
+    private suspend fun makeOwnOut(t: Txn) {
+        dao.deleteSplitsFor(t.id)
+        dao.updateTxn(t.copy(kind = Txn.KIND_OWN_OUT, sharePaise = t.amountPaise, outingId = null))
+        Notifier.cancelPayment(app, t.id)
+    }
+
+    private fun received(paise: Long, name: String, time: Long, source: String, ref: String?, kind: String = Txn.KIND_IN): Txn {
+        val id = Classifier.upiIdIn(name)
+        return Txn(
+            amountPaise = paise, sharePaise = paise, bucket = Bucket.BUFFER.name, payee = name, timeMillis = time,
+            source = source, ref = ref, payeeId = id, kind = if (isMine(name, id)) Txn.KIND_OWN_IN else kind,
+        )
+    }
+
+    /** Logs money that came in and returns what the capture log should say about it. */
+    private suspend fun captureCredit(parsed: ParsedPayment, source: String, time: Long): String {
+        val name = parsed.payee.orEmpty()
+        val sameRef = parsed.ref?.let { dao.byRef(it) }
+        if (sameRef?.kind == Txn.KIND_SPEND && sameRef.amountPaise == parsed.paise) {
+            // Both ends of one UPI payment reached this phone, so both accounts belong to the user.
+            makeOwnOut(sameRef)
+            afterChange(null)
+            return "moved between your own accounts"
+        }
+        // Two different references are two different payments, however alike they look.
+        val earlier = sameRef ?: dao.similar(parsed.paise, time - DEDUPE_WINDOW, time + DEDUPE_WINDOW, Txn.SAME_AS_CREDIT)
+            .firstOrNull { it.kind == Txn.KIND_OWN_OUT || it.ref == null || parsed.ref == null }
+        if (earlier != null) {
+            // One alert often leaves out the sender, or gives only a UPI ID, and the next one has the name.
+            val better = name.isNotBlank() && (earlier.payee.isBlank() || ('@' in earlier.payee && '@' !in name))
+            if (better && earlier.isIncome && earlier.source != "manual") {
+                val named = received(parsed.paise, name, earlier.timeMillis, earlier.source, earlier.ref ?: parsed.ref, earlier.kind)
+                dao.updateTxn(named.copy(id = earlier.id, note = earlier.note))
+                afterChange(null)
+                return "duplicate (added the sender's name)"
+            }
+            return "duplicate (money in already logged)"
+        }
+        val txn = received(parsed.paise, name, time, source, parsed.ref)
+        val owed = if (txn.isOwn) null else dao.openSplitByAmount(parsed.paise)
+        if (owed != null) {
+            dao.updateSplit(owed.copy(settledMillis = time))
+            dao.insertTxn(txn.copy(kind = Txn.KIND_REPAID, payee = name.ifBlank { owed.person }, note = "Paid back"))
+            afterChange(null)
+            return "money in, settled ${owed.person}'s share"
+        }
+        val saved = txn.copy(id = dao.insertTxn(txn))
+        afterChange(null)
+        if (saved.isOwn) return "moved between your own accounts"
+        Notifier.moneyIn(app, saved)
+        return "money in"
+    }
+
     fun startOuting(name: String, capPaise: Long) = scope.launch {
         dao.activeOuting()?.let { dao.updateOuting(it.copy(endMillis = System.currentTimeMillis())) }
         dao.insertOuting(Outing(name = name, capPaise = capPaise, startMillis = System.currentTimeMillis()))
@@ -576,9 +679,10 @@ class Repo private constructor(private val app: Context) {
         val (base, since) = prefs.baseline.value ?: return@withContext null
         val txns = dao.allTxns().filter { it.timeMillis >= since }
         val out = txns.filter { it.kind == Txn.KIND_SPEND }.sumOf { it.amountPaise }
-        val topUps = txns.filter { it.kind == Txn.KIND_TOPUP }.sumOf { it.amountPaise }
+        // Money that settled a split is counted through the split, which can also be settled by hand.
+        val received = txns.filter { it.kind == Txn.KIND_TOPUP || it.kind == Txn.KIND_IN }.sumOf { it.amountPaise }
         val repaid = dao.allSplits().filter { (it.settledMillis ?: 0) >= since }.sumOf { it.paise }
-        Plans.balanceGap(base, out, topUps + repaid, actualPaise)
+        Plans.balanceGap(base, out, received + repaid, actualPaise)
     }
 
     /** A line for the morning brief when a planned cost is due today or tomorrow. */
@@ -695,16 +799,20 @@ class Repo private constructor(private val app: Context) {
         var duplicates = 0
         var incoming = 0
         entries.forEach { e ->
-            if (!e.isDebit) {
-                incoming++
-                return@forEach
-            }
             val zone = if (e.utc) ZoneOffset.UTC else ZoneId.systemDefault()
             val millis = e.time.atZone(zone).toInstant().toEpochMilli()
-            if (dao.countSimilar(e.paise, millis - IMPORT_WINDOW, millis + IMPORT_WINDOW) > 0) {
+            val same = if (e.isDebit) Txn.SAME_AS_DEBIT else Txn.SAME_AS_CREDIT
+            if (dao.similar(e.paise, millis - IMPORT_WINDOW, millis + IMPORT_WINDOW, same).isNotEmpty()) {
                 duplicates++
                 return@forEach
             }
+            added++
+            if (!e.isDebit) {
+                dao.insertTxn(received(e.paise, e.payee, millis, "gpay_import", null))
+                incoming++
+                return@forEach
+            }
+            val payeeId = Classifier.upiIdIn(e.payee)
             dao.insertTxn(
                 filed(
                     Txn(
@@ -714,11 +822,11 @@ class Repo private constructor(private val app: Context) {
                         payee = e.payee,
                         timeMillis = millis,
                         source = "gpay_import",
-                        payeeId = Classifier.upiIdIn(e.payee),
+                        payeeId = payeeId,
+                        kind = if (isMine(e.payee, payeeId)) Txn.KIND_OWN_OUT else Txn.KIND_SPEND,
                     )
                 )
             )
-            added++
         }
         afterChange(null)
         ImportResult(added, duplicates, incoming)
@@ -755,7 +863,7 @@ class Repo private constructor(private val app: Context) {
     }
 
     private suspend fun capture(pkg: String, kind: String, title: String, text: String, time: Long) {
-        val full = "$title $text"
+        val full = "$title\n$text"
         val parsed = CaptureParser.parse(full)
         // Personal SMS and email are never stored: only text that reads like banking.
         val personalSource = kind == "sms" || kind == "email"
@@ -763,21 +871,31 @@ class Repo private constructor(private val app: Context) {
         // Apps often re-post the same notification; keep one copy.
         if (dao.countCapture(pkg, text, time - 60_000) > 0) return
 
+        val sameRef = parsed?.ref?.takeIf { parsed.isDebit }?.let { dao.byRef(it) }
         val outcome = when {
             parsed == null -> "not a payment"
-            !parsed.isDebit -> {
-                val owed = dao.openSplitByAmount(parsed.paise)
-                if (owed != null) {
-                    dao.updateSplit(owed.copy(settledMillis = time))
-                    "settled ${owed.person}'s share"
-                } else {
-                    Notifier.moneyIn(app, parsed.paise)
-                    "money in (asked whether it is a top-up)"
-                }
+            !parsed.isDebit && personalSource && !CaptureParser.namesAccount(full) -> "not logged: names no account"
+            !parsed.isDebit -> captureCredit(parsed, kind, time)
+            sameRef?.kind == Txn.KIND_IN || sameRef?.kind == Txn.KIND_TOPUP -> {
+                // The credit side of this same payment came first: it only moved between the user's accounts.
+                dao.updateTxn(sameRef.copy(kind = Txn.KIND_OWN_IN))
+                afterChange(null)
+                "moved between your own accounts"
             }
-            parsed.ref != null && dao.countByRef(parsed.ref) > 0 -> "duplicate (same reference)"
-            dao.countSimilar(parsed.paise, time - DEDUPE_WINDOW, time + DEDUPE_WINDOW) > 0 ->
+            sameRef != null -> "duplicate (same reference)"
+            dao.similar(parsed.paise, time - DEDUPE_WINDOW, time + DEDUPE_WINDOW, Txn.SAME_AS_DEBIT).isNotEmpty() ->
                 "duplicate (same amount nearby)"
+            isMine(parsed.payee.orEmpty(), Classifier.upiIdIn(parsed.payee.orEmpty())) -> {
+                val payee = parsed.payee.orEmpty()
+                dao.insertTxn(
+                    Txn(
+                        amountPaise = parsed.paise, sharePaise = parsed.paise, bucket = Bucket.DAILY.name, payee = payee,
+                        timeMillis = time, source = kind, ref = parsed.ref, payeeId = Classifier.upiIdIn(payee), kind = Txn.KIND_OWN_OUT,
+                    )
+                )
+                afterChange(null)
+                "moved between your own accounts"
+            }
             else -> {
                 val payee = parsed.payee.orEmpty()
                 val outing = dao.activeOuting()
