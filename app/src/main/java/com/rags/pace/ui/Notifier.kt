@@ -21,6 +21,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.rags.pace.R
 import com.rags.pace.core.Bucket
+import com.rags.pace.core.Category
 import com.rags.pace.core.Snapshot
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Outing
@@ -43,12 +44,14 @@ object Notifier {
     private const val BRIEF_ID = 9002
 
     const val ACTION_BUCKET = "com.rags.pace.SET_BUCKET"
+    const val ACTION_CATEGORY = "com.rags.pace.SET_CATEGORY"
     const val ACTION_TOPUP = "com.rags.pace.TOPUP"
     const val ACTION_END_OUTING = "com.rags.pace.END_OUTING"
     const val ACTION_START_OUTING = "com.rags.pace.START_OUTING"
     private const val SUGGEST_ID = 9003
     const val EXTRA_TXN = "txn"
     const val EXTRA_BUCKET = "bucket"
+    const val EXTRA_CATEGORY = "category"
     const val EXTRA_PAISE = "paise"
     const val EXTRA_NOTIFICATION = "nid"
 
@@ -81,8 +84,17 @@ object Notifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    /** After every logged payment: what it cost, what is left, and one-tap bucket fixes. */
-    fun paymentLogged(context: Context, txn: Txn, state: WidgetState, extra: String? = null) {
+    /**
+     * After every logged payment: what it cost, what is left, and one-tap fixes. The buttons move it to
+     * another bucket, or, when Pace could not tell what it was for, offer the likeliest [options].
+     */
+    fun paymentLogged(
+        context: Context,
+        txn: Txn,
+        state: WidgetState,
+        extra: String? = null,
+        options: List<Category> = emptyList(),
+    ) {
         if (!allowed(context)) return
         channel(context, PAYMENTS, "Payments", NotificationManager.IMPORTANCE_DEFAULT)
         val s = state.snapshot
@@ -99,6 +111,7 @@ object Notifier {
             }
             add("${rupees(s.monthLeftPaise)} left for ${s.daysLeft} days")
             if (extra != null) add(extra)
+            if (options.isNotEmpty()) add("What was this for? Pace remembers your answer for ${txn.label}.")
             s.runOutDate?.let { add("At this pace daily money runs out on ${it.short()}") }
         }
 
@@ -110,15 +123,25 @@ object Notifier {
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
 
-        // Offer the two most likely corrections so a wrong bucket is one tap to fix.
-        listOf(Bucket.DAILY, Bucket.OUTING, Bucket.BUFFER).filter { it != bucket }.take(2)
-            .forEachIndexed { index, other ->
-                val intent = Intent(ACTION_BUCKET)
+        if (options.isNotEmpty()) {
+            options.forEachIndexed { index, category ->
+                val intent = Intent(ACTION_CATEGORY)
                     .putExtra(EXTRA_TXN, txn.id)
-                    .putExtra(EXTRA_BUCKET, other.name)
+                    .putExtra(EXTRA_CATEGORY, category.name)
                     .putExtra(EXTRA_NOTIFICATION, id)
-                builder.addAction(0, "Move to ${other.label}", action(context, id * 10 + index, intent))
+                builder.addAction(0, category.label, action(context, id * 10 + 5 + index, intent))
             }
+        } else {
+            // Offer the two most likely corrections so a wrong bucket is one tap to fix.
+            listOf(Bucket.DAILY, Bucket.OUTING, Bucket.BUFFER).filter { it != bucket }.take(2)
+                .forEachIndexed { index, other ->
+                    val intent = Intent(ACTION_BUCKET)
+                        .putExtra(EXTRA_TXN, txn.id)
+                        .putExtra(EXTRA_BUCKET, other.name)
+                        .putExtra(EXTRA_NOTIFICATION, id)
+                    builder.addAction(0, "Move to ${other.label}", action(context, id * 10 + index, intent))
+                }
+        }
         post(context, id, builder.build())
     }
 
@@ -220,6 +243,9 @@ class ActionReceiver : BroadcastReceiver() {
                 intent.getLongExtra(Notifier.EXTRA_TXN, -1),
                 Bucket.of(intent.getStringExtra(Notifier.EXTRA_BUCKET)),
             )
+            Notifier.ACTION_CATEGORY -> Category.of(intent.getStringExtra(Notifier.EXTRA_CATEGORY))?.let {
+                repo.setCategoryById(intent.getLongExtra(Notifier.EXTRA_TXN, -1), it.name)
+            }
             Notifier.ACTION_TOPUP -> {
                 val paise = intent.getLongExtra(Notifier.EXTRA_PAISE, 0)
                 if (paise > 0) repo.addTopUp(paise, "Money received")

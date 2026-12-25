@@ -6,8 +6,11 @@ import androidx.room.Room
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.CaptureParser
-import com.rags.pace.core.Categorizer
 import com.rags.pace.core.Category
+import com.rags.pace.core.CategoryGuess
+import com.rags.pace.core.CategorySource
+import com.rags.pace.core.Classifier
+import com.rags.pace.core.PayeeModel
 import com.rags.pace.core.Planned
 import com.rags.pace.core.Plans
 import com.rags.pace.core.Smart
@@ -23,11 +26,14 @@ import com.rags.pace.widget.PaceWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -202,7 +208,7 @@ class Prefs private constructor(context: Context) {
     /** Id of the selected colour look. */
     val look: StateFlow<String> = lookState
 
-    /** The user's own category choices, keyed by lower-cased payee or note. */
+    /** The user's own category choices, keyed by lower-cased UPI ID, payee or note. */
     val categories: StateFlow<Map<String, String>> = categoryState
 
     /** Name of the selected Today layout. */
@@ -218,8 +224,8 @@ class Prefs private constructor(context: Context) {
         lookState.value = id
     }
 
-    fun setCategory(label: String, category: String) {
-        val updated = categoryState.value + (label.lowercase() to category)
+    fun setCategory(keys: List<String>, category: String) {
+        val updated = categoryState.value + keys.associateWith { category }
         sp.edit().putStringSet("categories", updated.map { (key, value) -> "$value|$key" }.toSet()).apply()
         categoryState.value = updated
     }
@@ -247,11 +253,18 @@ class Prefs private constructor(context: Context) {
     }
 }
 
-/** The user's own choice for this payee, else one learned from a similar payee, else a guess from the name. */
-fun categoryFor(txn: Txn, overrides: Map<String, String>): Category =
-    Category.of(overrides[txn.label.lowercase()])
-        ?: Category.of(Smart.similarCategory(txn.label, overrides))
-        ?: Categorizer.guess("${txn.payee} ${txn.note}")
+fun Classifier.decide(txn: Txn, choices: Map<String, String>): CategoryGuess =
+    decide(txn.payee, txn.payeeId, txn.note, txn.merchantCode, choices)
+
+/** How automatic filing is doing: what Pace filed without asking, and how much of that the user changed. */
+data class FilingScore(val payments: Int, val filed: Int, val changed: Int)
+
+fun filingScore(txns: List<Txn>, guessOf: (Txn) -> CategoryGuess): FilingScore {
+    val seen = txns.filter { it.kind == Txn.KIND_SPEND && it.autoSource != null }
+    val filed = seen.filter { it.autoSource != CategorySource.UNSURE.name }
+    val changed = filed.count { txn -> guessOf(txn).let { it.source == CategorySource.YOU && it.category.name != txn.autoCategory } }
+    return FilingScore(seen.size, filed.size, changed)
+}
 
 fun Txn.localDate(): LocalDate =
     Instant.ofEpochMilli(timeMillis).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -269,11 +282,34 @@ data class WidgetState(val snapshot: Snapshot, val outing: Outing?, val outingSp
 
 class Repo private constructor(private val app: Context) {
     private val dao = Room.databaseBuilder(app, PaceDb::class.java, "pace.db")
-        .fallbackToDestructiveMigration()
+        .addMigrations(PaceDb.ADD_CLASSIFIER_COLUMNS)
+        // Only the very first version may be wiped. Any later change needs a migration, or the app
+        // refuses to open the database instead of silently losing the user's history.
+        .fallbackToDestructiveMigrationFrom(1)
         .build()
         .dao()
     private val prefs = Prefs.get(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val capturing = Mutex()
+
+    private val loadedClassifier = scope.async {
+        Classifier(runCatching { app.assets.open(PayeeModel.FILE).use(PayeeModel::load) }.getOrNull())
+    }
+    private val classifierState = MutableStateFlow(Classifier(null))
+
+    /** Knows brands and keywords from the start; the payee model joins a moment after launch. */
+    val classifier: StateFlow<Classifier> = classifierState
+
+    init {
+        scope.launch { classifierState.value = loadedClassifier.await() }
+    }
+
+    /** Works out the category of a new payment and records how it was decided. */
+    private suspend fun filed(txn: Txn): Txn {
+        val guess = loadedClassifier.await().decide(txn, prefs.categories.value)
+        return txn.copy(autoCategory = guess.category.name, autoSource = guess.source.name, autoConfidence = guess.confidence)
+    }
 
     val txns: Flow<List<Txn>> = dao.txns()
     val splits: Flow<List<Split>> = dao.splits()
@@ -312,18 +348,23 @@ class Repo private constructor(private val app: Context) {
         payeeKey: String = "",
         source: String = "manual",
         ref: String? = null,
+        merchantCode: String? = null,
     ) = scope.launch {
         val outing = dao.activeOuting()
-        val txn = Txn(
-            amountPaise = paise,
-            sharePaise = paise,
-            bucket = bucket.name,
-            payee = payee,
-            note = note,
-            timeMillis = System.currentTimeMillis(),
-            source = source,
-            ref = ref,
-            outingId = outing?.id?.takeIf { bucket == Bucket.OUTING },
+        val txn = filed(
+            Txn(
+                amountPaise = paise,
+                sharePaise = paise,
+                bucket = bucket.name,
+                payee = payee,
+                note = note,
+                timeMillis = System.currentTimeMillis(),
+                source = source,
+                ref = ref,
+                outingId = outing?.id?.takeIf { bucket == Bucket.OUTING },
+                payeeId = payeeKey,
+                merchantCode = merchantCode,
+            )
         )
         if (payeeKey.isNotBlank()) dao.rememberPayee(PayeeBucket(payeeKey.lowercase(), bucket.name))
         val saved = txn.copy(id = dao.insertTxn(txn))
@@ -344,19 +385,24 @@ class Repo private constructor(private val app: Context) {
         payeeKey: String,
         source: String,
         ref: String?,
+        merchantCode: String?,
     ) = scope.launch {
         val captured = dao.recentSimilar(paise, System.currentTimeMillis() - DEDUPE_WINDOW)
         if (captured == null || captured.source == "manual") {
-            addSpend(paise, bucket, note, people, payee, payeeKey, source, ref)
+            addSpend(paise, bucket, note, people, payee, payeeKey, source, ref, merchantCode)
             return@launch
         }
         if (payeeKey.isNotBlank()) dao.rememberPayee(PayeeBucket(payeeKey.lowercase(), bucket.name))
         val outing = dao.activeOuting()
-        val updated = captured.copy(
-            bucket = bucket.name,
-            payee = payee.ifBlank { captured.payee },
-            note = note.ifBlank { captured.note },
-            outingId = if (bucket == Bucket.OUTING) captured.outingId ?: outing?.id else null,
+        val updated = filed(
+            captured.copy(
+                bucket = bucket.name,
+                payee = payee.ifBlank { captured.payee },
+                note = note.ifBlank { captured.note },
+                outingId = if (bucket == Bucket.OUTING) captured.outingId ?: outing?.id else null,
+                payeeId = payeeKey.ifBlank { captured.payeeId },
+                merchantCode = merchantCode ?: captured.merchantCode,
+            )
         )
         dao.updateTxn(updated)
         if (people.isNotEmpty()) applySplit(updated, people)
@@ -502,7 +548,16 @@ class Repo private constructor(private val app: Context) {
 
     fun configChanged() = scope.launch { afterChange(null) }
 
-    fun setCategory(txn: Txn, category: String) = prefs.setCategory(txn.label, category)
+    /** Files this payee under [category] from now on, everywhere it appears. */
+    fun setCategory(txn: Txn, category: String) =
+        prefs.setCategory(Classifier.keysFor(txn.label, txn.payeeId), category)
+
+    fun setCategoryById(id: Long, category: String) = scope.launch {
+        dao.txnById(id)?.let {
+            setCategory(it, category)
+            afterChange(null)
+        }
+    }
 
     fun setPlanned(list: List<Planned>) {
         prefs.setPlanned(list)
@@ -540,14 +595,15 @@ class Repo private constructor(private val app: Context) {
     }
 
     /** When a category with a limit is at 80% or more after this payment, a line saying so. */
-    private fun limitLine(added: Txn, all: List<Txn>, s: Snapshot): String? {
+    private suspend fun limitLine(added: Txn, all: List<Txn>, s: Snapshot): String? {
         if (added.kind != Txn.KIND_SPEND) return null
-        val overrides = prefs.categories.value
-        val category = categoryFor(added, overrides)
+        val classifier = loadedClassifier.await()
+        val choices = prefs.categories.value
+        val category = classifier.decide(added, choices).category
         val limit = prefs.limits.value[category.name] ?: return null
         val spent = all.filter { it.kind == Txn.KIND_SPEND }
             .filter { val d = it.localDate(); !d.isBefore(s.cycleStart) && !d.isAfter(s.cycleEnd) }
-            .filter { categoryFor(it, overrides) == category }
+            .filter { classifier.decide(it, choices).category == category }
             .sumOf { it.sharePaise }
         return when {
             spent > limit -> "${category.label} is ${rupees(spent - limit)} over its ${rupees(limit)} limit"
@@ -565,6 +621,8 @@ class Repo private constructor(private val app: Context) {
                 JSONObject().put("id", t.id).put("amount", t.amountPaise).put("share", t.sharePaise)
                     .put("bucket", t.bucket).put("payee", t.payee).put("note", t.note).put("time", t.timeMillis)
                     .put("source", t.source).put("ref", orNull(t.ref)).put("outing", orNull(t.outingId)).put("kind", t.kind)
+                    .put("payeeId", t.payeeId).put("merchantCode", orNull(t.merchantCode)).put("autoCategory", orNull(t.autoCategory))
+                    .put("autoSource", orNull(t.autoSource)).put("autoConfidence", orNull(t.autoConfidence))
             )
         }
         val splits = JSONArray()
@@ -594,14 +652,19 @@ class Repo private constructor(private val app: Context) {
             val root = JSONObject(text)
             require(root.optString("app") == "pace") { "Not a Pace backup" }
             fun JSONObject.longOrNull(key: String): Long? = if (isNull(key)) null else getLong(key)
+            fun JSONObject.textOrNull(key: String): String? = if (isNull(key)) null else getString(key)
             fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
             val txns = root.getJSONArray("txns").objects().map { o ->
                 Txn(
                     id = o.getLong("id"), amountPaise = o.getLong("amount"), sharePaise = o.getLong("share"),
                     bucket = o.getString("bucket"), payee = o.optString("payee"), note = o.optString("note"),
                     timeMillis = o.getLong("time"), source = o.optString("source", "manual"),
-                    ref = if (o.isNull("ref")) null else o.getString("ref"),
+                    ref = o.textOrNull("ref"),
                     outingId = o.longOrNull("outing"), kind = o.optString("kind", Txn.KIND_SPEND),
+                    // Missing from backups made before 7.1.
+                    payeeId = o.optString("payeeId"), merchantCode = o.textOrNull("merchantCode"),
+                    autoCategory = o.textOrNull("autoCategory"), autoSource = o.textOrNull("autoSource"),
+                    autoConfidence = if (o.isNull("autoConfidence")) null else o.getDouble("autoConfidence").toFloat(),
                 )
             }
             val splits = root.getJSONArray("splits").objects().map { o ->
@@ -643,13 +706,16 @@ class Repo private constructor(private val app: Context) {
                 return@forEach
             }
             dao.insertTxn(
-                Txn(
-                    amountPaise = e.paise,
-                    sharePaise = e.paise,
-                    bucket = dao.bucketFor(e.payee.lowercase()) ?: Bucket.DAILY.name,
-                    payee = e.payee,
-                    timeMillis = millis,
-                    source = "gpay_import",
+                filed(
+                    Txn(
+                        amountPaise = e.paise,
+                        sharePaise = e.paise,
+                        bucket = dao.bucketFor(e.payee.lowercase()) ?: Bucket.DAILY.name,
+                        payee = e.payee,
+                        timeMillis = millis,
+                        source = "gpay_import",
+                        payeeId = Classifier.upiIdIn(e.payee),
+                    )
                 )
             )
             added++
@@ -663,14 +729,18 @@ class Repo private constructor(private val app: Context) {
     suspend fun exportCsv(): String {
         val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         fun clean(s: String) = "\"" + s.replace("\"", "'") + "\""
+        val classifier = loadedClassifier.await()
+        val choices = prefs.categories.value
         return buildString {
-            appendLine("time,kind,amount,my_share,bucket,payee,note,source")
+            appendLine("time,kind,amount,my_share,bucket,payee,note,source,category,category_from")
             dao.allTxns().forEach { t ->
                 val at = Instant.ofEpochMilli(t.timeMillis).atZone(ZoneId.systemDefault()).format(time)
+                val guess = classifier.decide(t, choices).takeIf { t.kind == Txn.KIND_SPEND }
                 appendLine(
                     listOf(
                         at, t.kind, t.amountPaise / 100.0, t.sharePaise / 100.0,
                         t.bucket, clean(t.payee), clean(t.note), t.source,
+                        guess?.category?.name.orEmpty(), guess?.source?.name.orEmpty(),
                     ).joinToString(",")
                 )
             }
@@ -679,13 +749,19 @@ class Repo private constructor(private val app: Context) {
 
     /** Called by the notification listener for every notification from a watched app. */
     fun onCapture(pkg: String, kind: String, title: String, text: String, time: Long) = scope.launch {
+        // One at a time: the bank's SMS and the UPI app often report the same payment at the same
+        // moment, and the second must see that the first is already logged.
+        capturing.withLock { capture(pkg, kind, title, text, time) }
+    }
+
+    private suspend fun capture(pkg: String, kind: String, title: String, text: String, time: Long) {
         val full = "$title $text"
         val parsed = CaptureParser.parse(full)
         // Personal SMS and email are never stored: only text that reads like banking.
         val personalSource = kind == "sms" || kind == "email"
-        if (personalSource && parsed == null && !CaptureParser.looksLikeBanking(full)) return@launch
+        if (personalSource && parsed == null && !CaptureParser.looksLikeBanking(full)) return
         // Apps often re-post the same notification; keep one copy.
-        if (dao.countCapture(pkg, text, time - 60_000) > 0) return@launch
+        if (dao.countCapture(pkg, text, time - 60_000) > 0) return
 
         val outcome = when {
             parsed == null -> "not a payment"
@@ -709,15 +785,18 @@ class Repo private constructor(private val app: Context) {
                     outing != null -> Bucket.OUTING.name
                     else -> dao.bucketFor(payee.lowercase()) ?: Bucket.DAILY.name
                 }
-                val txn = Txn(
-                    amountPaise = parsed.paise,
-                    sharePaise = parsed.paise,
-                    bucket = bucket,
-                    payee = payee,
-                    timeMillis = time,
-                    source = kind,
-                    ref = parsed.ref,
-                    outingId = outing?.id,
+                val txn = filed(
+                    Txn(
+                        amountPaise = parsed.paise,
+                        sharePaise = parsed.paise,
+                        bucket = bucket,
+                        payee = payee,
+                        timeMillis = time,
+                        source = kind,
+                        ref = parsed.ref,
+                        outingId = outing?.id,
+                        payeeId = Classifier.upiIdIn(payee),
+                    )
                 )
                 afterChange(txn.copy(id = dao.insertTxn(txn)))
                 maybeSuggestOuting()
@@ -730,7 +809,11 @@ class Repo private constructor(private val app: Context) {
     private suspend fun afterChange(added: Txn?) {
         runCatching { PaceWidget().updateAll(app) }
         val state = widgetState()
-        if (added != null) Notifier.paymentLogged(app, added, state, limitLine(added, dao.allTxns(), state.snapshot))
+        if (added != null) {
+            val guess = loadedClassifier.await().decide(added, prefs.categories.value)
+            val options = guess.options.takeIf { added.kind == Txn.KIND_SPEND }.orEmpty()
+            Notifier.paymentLogged(app, added, state, limitLine(added, dao.allTxns(), state.snapshot), options)
+        }
         if (state.outing != null) Notifier.outing(app, state.outing, state.outingSpentPaise)
     }
 

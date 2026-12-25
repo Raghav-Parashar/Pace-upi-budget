@@ -31,8 +31,10 @@ how much can I spend today?
   are never stored.
 - Notifications after each payment with one-tap bucket fixes, plus a morning brief.
 - Home-screen widget and a quick-settings tile for one-tap entry.
-- Categories guessed from the payee, corrected with one tap, with a ring chart of
-  where the money went, search and filters.
+- Categories filed automatically: your past choices first, then the type of business in the
+  shop's QR code, known brands and words, and a small model that runs on the phone. When it
+  is not sure, the payment notification asks with two buttons and remembers the answer.
+- A chart of where the money went, search and filters.
 - Google Pay history import from a Google Takeout export.
 - Five Today layouts (Tank, Bento, Receipt, Grid, Signal) and twelve colour palettes, chosen independently in Settings.
 - Insights: 14-day chart, biggest payees, past outings.
@@ -61,3 +63,5 @@ Locally: `./gradlew testDebugUnitTest assembleDebug` (JDK 17).
 - `capture/` notification listener and quick-settings tile
 - `ui/` Compose screens, sheets, charts and notifications
 - `widget/` Glance home-screen widget
+- `tools/classifier/` trains the payee model (Python, not part of the app). Shop names
+  © OpenStreetMap contributors, ODbL

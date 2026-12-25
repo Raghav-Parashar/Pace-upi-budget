@@ -83,8 +83,19 @@ statement" and bank statements.
 - Drawn line icons and monogram tiles in place of emoji; bundled Space Grotesk, Bricolage Grotesque and JetBrains Mono.
 - Press, roll and grow-in motion, and a small set of haptics.
 
+## v7.1 Automatic categories (shipped)
+
+- One decision path: your choice, a payee with nearly the same name, the QR code's type of
+  business, brands and keywords, then a 335 KB on-phone model trained on 55,000 shop names.
+- When nothing is sure enough, the payment notification offers the two likeliest categories.
+- Choices are remembered by UPI ID as well as by name.
+- Each payment records how it was filed, and Settings shows how many you changed.
+- Database changes now upgrade in place instead of wiping the history.
+
 ## Next, in the order I would build them
 
+- Measure categories on about 200 real, hand-labelled payments, then add the amount and
+  time of day as clues if they help.
 - Capture tuned to DCB Bank's and Google Pay's real messages. Needs the capture
   log from a week of use.
 - PDF statement import from Google Pay's "Get statement" and from bank statements.

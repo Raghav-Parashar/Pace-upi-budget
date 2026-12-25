@@ -92,6 +92,7 @@ fun PaySheet(link: UpiLink, ui: Ui, repo: Repo, onDone: () -> Unit) {
                 payeeKey = link.payeeId,
                 source = "pace_pay",
                 ref = ref,
+                merchantCode = link.merchantCode,
             )
         }
         onDone()

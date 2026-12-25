@@ -44,6 +44,8 @@ import androidx.core.app.NotificationManagerCompat
 import com.rags.pace.core.BudgetEngine
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.Category
+import com.rags.pace.core.CategoryGuess
+import com.rags.pace.core.Classifier
 import com.rags.pace.core.Planned
 import com.rags.pace.core.PlannedStatus
 import com.rags.pace.core.Plans
@@ -62,7 +64,7 @@ import com.rags.pace.data.Repo
 import com.rags.pace.data.Split
 import com.rags.pace.data.Txn
 import com.rags.pace.data.Updater
-import com.rags.pace.data.categoryFor
+import com.rags.pace.data.decide
 import com.rags.pace.data.localDate
 import com.rags.pace.data.spends
 import dev.chrisbanes.haze.HazeState
@@ -118,6 +120,7 @@ data class Ui(
     val categories: Map<String, String>,
     val planned: List<Planned>,
     val limits: Map<String, Long>,
+    val classifier: Classifier,
 ) {
     val cycleTxns: List<Txn> =
         txns.filter { val d = it.localDate(); !d.isBefore(snap.cycleStart) && !d.isAfter(snap.cycleEnd) }
@@ -130,7 +133,8 @@ data class Ui(
     fun splitsOf(txn: Txn): List<Split> = splits.filter { it.txnId == txn.id }
     fun txn(id: Long): Txn? = txns.firstOrNull { it.id == id }
 
-    fun categoryOf(txn: Txn): Category = categoryFor(txn, categories)
+    fun guessOf(txn: Txn): CategoryGuess = classifier.decide(txn, categories)
+    fun categoryOf(txn: Txn): Category = guessOf(txn).category
 
     /** Planned costs for this cycle, with whether each has been paid. */
     val plannedStatus: List<PlannedStatus> = Plans.status(
@@ -194,6 +198,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val categories by prefs.categories.collectAsState()
     val planned by prefs.planned.collectAsState()
     val limits by prefs.limits.collectAsState()
+    val classifier by repo.classifier.collectAsState()
     val baseline by prefs.baseline.collectAsState()
     val onboarded by prefs.onboarded.collectAsState()
     val look = lookOf(lookId)
@@ -201,7 +206,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
     val style = TodayStyle.of(styleName)
 
     val today = LocalDate.now()
-    val ui = remember(txns, splits, outings, config, profile, today, categories, planned, limits) {
+    val ui = remember(txns, splits, outings, config, profile, today, categories, planned, limits, classifier) {
         Ui(
             config = config,
             profile = profile,
@@ -214,6 +219,7 @@ private fun App(repo: Repo, prefs: Prefs, addRequest: MutableState<Boolean>) {
             categories = categories,
             planned = planned,
             limits = limits,
+            classifier = classifier,
         )
     }
 

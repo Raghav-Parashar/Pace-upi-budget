@@ -16,6 +16,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.rags.pace.core.Bucket
 import com.rags.pace.core.Category
+import com.rags.pace.core.CategoryGuess
+import com.rags.pace.core.CategorySource
 import com.rags.pace.core.rupees
 import com.rags.pace.data.Repo
 import com.rags.pace.data.Split
@@ -176,7 +178,8 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
 
             if (!topUp) {
                 Text("Category", style = MaterialTheme.typography.labelLarge)
-                val current = ui.categoryOf(txn)
+                val guess = ui.guessOf(txn)
+                val current = guess.category
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Category.entries.forEach { category ->
                         FilterChip(
@@ -187,7 +190,7 @@ fun TxnSheet(txn: Txn, ui: Ui, repo: Repo, onClose: () -> Unit) {
                     }
                 }
                 Text(
-                    "Applies to every entry named ${txn.label}.",
+                    listOfNotNull(howFiled(guess), "Your choice applies to every entry named ${txn.label}.").joinToString(" "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -378,4 +381,17 @@ fun TopUpDialog(onDismiss: () -> Unit, onAdd: (Long) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** One line on where a category came from, or null when the user chose it. */
+private fun howFiled(guess: CategoryGuess): String? = when (guess.source) {
+    CategorySource.YOU -> null
+    CategorySource.SIMILAR -> "Copied from a payee with nearly the same name."
+    CategorySource.QR -> "Stated by the shop's QR code."
+    CategorySource.NAME -> "Recognised from the name."
+    CategorySource.MODEL -> "Pace's best guess from the name."
+    CategorySource.UNSURE -> when (guess.options.size) {
+        2 -> "Pace isn't sure. Its best guesses are ${guess.options[0].label} and ${guess.options[1].label}."
+        else -> "Pace can't tell without a name or a note."
+    }
 }

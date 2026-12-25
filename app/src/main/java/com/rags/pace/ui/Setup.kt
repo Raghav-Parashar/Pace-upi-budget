@@ -38,6 +38,7 @@ import com.rags.pace.data.Profile
 import com.rags.pace.data.RawCapture
 import com.rags.pace.data.Repo
 import com.rags.pace.data.Updater
+import com.rags.pace.data.filingScore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -262,6 +263,27 @@ fun SettingsScreen(
                     "Personal messages and emails are never stored."
                 else "If Android says the setting is restricted, open App info for Pace, tap the three-dot menu, " +
                     "choose Allow restricted settings, then try again.",
+                fontSize = 13.sp,
+                color = secondary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            )
+        }
+
+        item {
+            GroupHeader("Automatic categories")
+            val score = remember(ui.txns, ui.categories, ui.classifier) { filingScore(ui.txns, ui::guessOf) }
+            Group {
+                Text(
+                    if (score.payments == 0) "Nothing to count yet."
+                    else "Filed ${score.filed} of ${score.payments} payments without asking. You changed ${score.changed}.",
+                    fontSize = 16.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+            Text(
+                "Pace looks at your past choices, the shop's QR code, then the name. When it isn't sure it asks in the " +
+                    "payment notification and remembers your answer. Counted from version 7.1. " +
+                    "Shop names learned from OpenStreetMap, © OpenStreetMap contributors.",
                 fontSize = 13.sp,
                 color = secondary,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),

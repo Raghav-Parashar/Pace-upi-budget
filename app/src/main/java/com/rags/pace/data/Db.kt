@@ -1,5 +1,6 @@
 package com.rags.pace.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -10,6 +11,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.rags.pace.core.Classifier
 import kotlinx.coroutines.flow.Flow
 
 @Entity
@@ -29,8 +33,20 @@ data class Txn(
     val outingId: Long? = null,
     /** "spend", or "topup" for extra money received that adds to the budget. */
     val kind: String = KIND_SPEND,
+    /** UPI ID of the payee, when known. Blank otherwise. */
+    @ColumnInfo(defaultValue = "") val payeeId: String = "",
+    /** The type of business stated by a scanned QR code. See MerchantCode. */
+    val merchantCode: String? = null,
+    /**
+     * What Pace filed this as when it was logged, how it decided and how sure it was. A record for
+     * measuring accuracy, never changed afterwards; the category shown is worked out afresh each time.
+     * Null for entries logged before version 7.1.
+     */
+    val autoCategory: String? = null,
+    val autoSource: String? = null,
+    val autoConfidence: Float? = null,
 ) {
-    val label: String get() = payee.ifBlank { note }.ifBlank { if (kind == KIND_TOPUP) "Top-up" else "Spend" }
+    val label: String get() = payee.ifBlank { note }.ifBlank { if (kind == KIND_TOPUP) "Top-up" else Classifier.NAMELESS }
 
     companion object {
         const val KIND_SPEND = "spend"
@@ -177,9 +193,22 @@ interface PaceDao {
 
 @Database(
     entities = [Txn::class, Split::class, Outing::class, RawCapture::class, PayeeBucket::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class PaceDb : RoomDatabase() {
     abstract fun dao(): PaceDao
+
+    companion object {
+        /** 7.1: who was paid, by UPI ID and type of business, and how Pace chose the category. */
+        val ADD_CLASSIFIER_COLUMNS = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Txn ADD COLUMN payeeId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE Txn ADD COLUMN merchantCode TEXT")
+                db.execSQL("ALTER TABLE Txn ADD COLUMN autoCategory TEXT")
+                db.execSQL("ALTER TABLE Txn ADD COLUMN autoSource TEXT")
+                db.execSQL("ALTER TABLE Txn ADD COLUMN autoConfidence REAL")
+            }
+        }
+    }
 }

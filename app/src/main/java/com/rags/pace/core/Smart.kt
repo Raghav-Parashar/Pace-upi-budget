@@ -21,16 +21,29 @@ object Smart {
     )
 
     private fun tokens(text: String): Set<String> =
-        text.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 4 && it !in filler }.toSet()
+        text.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 2 && it !in filler }.toSet()
 
     /**
-     * The category the user gave to a payee whose name shares a distinctive word with
-     * [label]: "Paradise Biryani Kukatpally" learns from "Paradise Biryani".
+     * The category the user gave to a payee with nearly the same name: "Paradise Biryani Kukatpally"
+     * learns from "Paradise Biryani". One name must contain the whole of the other, and share at least
+     * two words with it, so "Lakshmi Medicals" learns nothing from "Lakshmi Tiffins" or "Lakshmi".
+     * UPI IDs are left out: "ravi-1@okaxis" and "ravi-2@okaxis" are different people.
      */
     fun similarCategory(label: String, overrides: Map<String, String>): String? {
         val mine = tokens(label)
-        if (mine.isEmpty()) return null
-        return overrides.entries.firstOrNull { (key, _) -> tokens(key).any { it in mine } }?.value
+        if (mine.isEmpty() || '@' in label) return null
+        return overrides.entries.filter { '@' !in it.key }.mapNotNull { (key, category) ->
+            val theirs = tokens(key)
+            val shared = mine intersect theirs
+            val extra = (mine union theirs) - shared
+            val sameName = shared.size == minOf(mine.size, theirs.size) && (shared.size >= 2 || extra.isEmpty())
+            // An extra word that names a trade makes it a different business: "Ravi Kumar Medicals".
+            if (shared.isNotEmpty() && sameName && Categorizer.match(extra.joinToString(" ")) == null) {
+                shared.size to category
+            } else {
+                null
+            }
+        }.maxByOrNull { it.first }?.second
     }
 
     /** Several payments in a short while adding up to two normal days looks like an outing. */

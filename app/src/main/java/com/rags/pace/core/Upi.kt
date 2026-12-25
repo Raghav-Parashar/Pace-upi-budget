@@ -13,6 +13,8 @@ data class UpiLink(
     val note: String,
     /** Signed codes must be passed on untouched, or the UPI app may reject them. */
     val signed: Boolean,
+    /** The type of business, when the QR states it. See [MerchantCode]. */
+    val merchantCode: String? = null,
 ) {
     val displayName: String get() = payeeName.ifBlank { payeeId }
 
@@ -58,6 +60,7 @@ object Upi {
             amountPaise = p["am"]?.toBigDecimalOrNull()?.movePointRight(2)?.toLong()?.takeIf { it > 0 },
             note = p["tn"].orEmpty(),
             signed = p.containsKey("sign"),
+            merchantCode = MerchantCode.clean(p["mc"]),
         )
     }
 
