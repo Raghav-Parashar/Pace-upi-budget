@@ -18,6 +18,8 @@ class CategorizerTest {
         assertEquals(Category.BILLS, Categorizer.guess("Jio Recharge"))
         assertEquals(Category.FUN, Categorizer.guess("PVR Cinemas"))
         assertEquals(Category.HEALTH, Categorizer.guess("Apollo Pharmacy"))
+        // SmartQ, which runs canteens. "Lab" alone would make it Health.
+        assertEquals(Category.FOOD, Categorizer.guess("Bottle Lab Technologies Private Limited"))
     }
 
     @Test

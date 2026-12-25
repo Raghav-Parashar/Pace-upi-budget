@@ -20,7 +20,9 @@ object CaptureParser {
     private val credit = Regex("""(?i)\b(credited|received|paid you|sent you|refund(?:ed)?)\b""")
     private val debit = Regex("""(?i)\b(debited|you paid|paid|sent|spent|withdrawn|payment of)\b""")
     private val notAPayment = Regex("""(?i)\b(otp|one time password|requested|request from|will be debited|is due|due on)\b""")
-    private val payee = Regex("""(?i)\b(?:to|at)\s+([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)""")
+    private val payee = Regex("""(?i)\b(?:to|towards|at)\s+(?:VPA\s+)?([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|rrn|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)""")
+    /** HDFC emails give the name after the UPI ID: "towards VPA ****2265@ybl (SRI TRADERS) on", or without brackets. */
+    private val nameAfterVpa = Regex("""(?i)\b(?:to|towards)\s+VPA\s+[A-Za-z0-9.*_-]+@[A-Za-z0-9]+\s+(?:\(([^()\n]{1,80})\)|(?!on\b)([^()\n]{1,80}?)(?=\s+on\b))""")
     private val ref = Regex("""(?i)(?:upi\s*ref(?:erence)?(?:\s*no)?|ref(?:erence)?(?:\s*(?:no|id))?|rrn|utr)\.?[:\s-]*([0-9]{9,14})""")
     private val bankWords = Regex("""(?i)\b(debited|credited|upi|a/c|acct|account|txn|transaction)\b""")
 
@@ -45,7 +47,8 @@ object CaptureParser {
         return ParsedPayment(
             paise = paise,
             isDebit = isDebit,
-            payee = payee.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() },
+            payee = (nameAfterVpa.find(text)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
+                ?: payee.find(text)?.groupValues?.get(1))?.trim()?.takeIf { it.isNotBlank() },
             ref = ref.find(text)?.groupValues?.get(1),
         )
     }

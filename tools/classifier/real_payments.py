@@ -1,7 +1,7 @@
 """Scores Pace's categories on your own bank messages or Google Pay history. Everything stays on this computer.
 
     python3 real_payments.py                      # finds an SMS backup or Takeout in Downloads
-    python3 real_payments.py "path/to/export"     # SMS backup (.xml), messages in a .txt, or Takeout
+    python3 real_payments.py "path/to/export"     # SMS backup (.xml), bank messages or emails in a .txt, or Takeout
     python3 real_payments.py --score              # only the totals, no names
 
 You press a key for what each payee was really for, without seeing Pace's guess. Answers are saved after
@@ -40,10 +40,11 @@ AMOUNT = re.compile(r"(?i)(?<![A-Za-z])(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-
 CREDIT = re.compile(r"(?i)\b(credited|received|paid you|sent you|refund(?:ed)?)\b")
 DEBIT = re.compile(r"(?i)\b(debited|you paid|paid|sent|spent|withdrawn|payment of)\b")
 NOT_A_PAYMENT = re.compile(r"(?i)\b(otp|one time password|requested|request from|will be debited|is due|due on)\b")
-PAYEE = re.compile(r"(?i)\b(?:to|at)\s+([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)")
+PAYEE = re.compile(r"(?i)\b(?:to|towards|at)\s+(?:VPA\s+)?([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|rrn|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)")
+NAME_AFTER_VPA = re.compile(r"(?i)\b(?:to|towards)\s+VPA\s+[A-Za-z0-9.*_-]+@[A-Za-z0-9]+\s+(?:\(([^()\n]{1,80})\)|(?!on\b)([^()\n]{1,80}?)(?=\s+on\b))")
 REF = re.compile(r"(?i)(?:upi\s*ref(?:erence)?(?:\s*no)?|ref(?:erence)?(?:\s*(?:no|id))?|rrn|utr)\.?[:\s-]*([0-9]{9,14})")
 BANK_WORDS = re.compile(r"(?i)\b(debited|credited|upi|a/c|acct|account|txn|transaction)\b")
-MESSAGE_DATE = re.compile(r"(?i)\bon\s+(\d{1,2})[-/](\d{1,2}|[a-z]{3})[-/](\d{2,4})\b")
+MESSAGE_DATE = re.compile(r"(?i)\b(?:on|date)\s+(\d{1,2})[-/](\d{1,2}|[a-z]{3})[-/](\d{2,4})\b")
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
@@ -90,9 +91,10 @@ def parse_message(text: str) -> tuple | None:
     debit, credit = DEBIT.search(text), CREDIT.search(text)
     if rupees <= 0 or not (debit or credit):
         return None
-    payee, ref = PAYEE.search(text), REF.search(text)
+    named, payee, ref = NAME_AFTER_VPA.search(text), PAYEE.search(text), REF.search(text)
+    name = (named[1] or named[2] if named else "") or (payee[1] if payee else "")
     return (rupees, bool(debit and (not credit or debit.start() < credit.start())),
-            payee[1].strip() if payee else "", ref[1] if ref else None)
+            name.strip(), ref[1] if ref else None)
 
 
 def messages(raw: str) -> list[tuple[str, tuple[int, int] | None]]:

@@ -137,15 +137,33 @@ class CaptureParserTest {
         assertEquals(CaptureParser.parse(hdfc), CaptureParser.parse(hdfc.replace("\n", " ")))
         val upiId = CaptureParser.parse(hdfc.replace("LAKSHMI TIFFINS", "sbibhim.instant9000000001"))
         assertEquals("sbibhim.instant9000000001", upiId!!.payee)
-        val slice = "Rs. 120 sent from a/c xx0000 on 22-Jul-26 to CAMPUS COFFEE AND CO (UPI Ref: 600000000002). " +
+        val slice = "Rs. 120 sent from a/c xx0000 on 22-Jul-26 to EXAMPLE COFFEE AND CO (UPI Ref: 600000000002). " +
             "Not you? Call 08048329999 - slice"
-        assertEquals(ParsedPayment(12_000, true, "CAMPUS COFFEE AND CO", "600000000002"), CaptureParser.parse(slice))
+        assertEquals(ParsedPayment(12_000, true, "EXAMPLE COFFEE AND CO", "600000000002"), CaptureParser.parse(slice))
 
         val hdfcIn = "Credit Alert!\nRs.10.00 credited to HDFC Bank A/c XX0000 on 23-12-26 from VPA *07-1@okaxis (UPI 600000000003)"
         val sliceIn = "Rs. 3,000 received in A/c xx0000 on 25-Jul-26 from NORTH EAST SMALL FINANCE BANK via IMPS " +
             "(Ref ID: 600000000004). Avl. Bal. Rs. 4,000.00 - slice"
         assertEquals(1_000L to false, CaptureParser.parse(hdfcIn)!!.let { it.paise to it.isDebit })
         assertEquals(300_000L to false, CaptureParser.parse(sliceIn)!!.let { it.paise to it.isDebit })
+    }
+
+    /** As Gmail shows them: subject, then the start of the mail on one line, sometimes cut short. */
+    @Test
+    fun readsHdfcAndSliceEmails() {
+        fun payee(text: String) = CaptureParser.parse(text)!!.also { assertTrue(it.isDebit) }.payee
+        val start = "You have done a UPI txn. Check details! Dear Customer, Greetings from HDFC Bank! Rs.130.00 is debited from your account ending 0000"
+        val hdfc = CaptureParser.parse("$start towards VPA *********1.bd@axisbank (Google Play) on 23-12-26. UPI transaction reference no.: 600000000001. If you")
+        assertEquals(ParsedPayment(13_000, true, "Google Play", "600000000001"), hdfc)
+        assertEquals("EXAMPLE EDUCATIONAL TRUST AND UNIVERSITY HYDERABAD", payee("$start towards VPA **al@pay (EXAMPLE EDUCATIONAL TRUST AND UNIVERSITY HYDERABAD) on"))
+        val older = "Dear Customer, Rs.59.00 has been debited from account 0000 to VPA"
+        assertEquals("Google Play", payee("$older playstore@axisbank Google Play on 29-04-26. Your UPI transaction reference number is 600000000002"))
+        assertEquals("friend@okaxis", payee("$older friend@okaxis friend@okaxis on 11-02-26. Your UPI"))
+        assertEquals("friend@okaxis", payee("$older friend@okaxis on 11-02-26. Your UPI"))
+        val slice = "Hi RAVI, ₹25 debited from your slice account xx0000 via UPI. Transaction date 18-Dec-26 To Lucky tea shop " +
+            "RRN 600000000003 Best, Team slice Digital safety tips To talk to us, drop an email"
+        assertEquals(ParsedPayment(2_500, true, "Lucky tea shop", "600000000003"), CaptureParser.parse(slice))
+        assertNull(CaptureParser.parse("Borrow order confirmed! You have transferred ₹300 to your bank account via slice borrow."))
     }
 
     @Test

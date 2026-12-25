@@ -32,7 +32,7 @@ object Categorizer {
             "burger king", "burger singh", "subway", "starbucks", "cafe coffee day", "chaayos", "chai point",
             "third wave coffee", "blue tokai", "haldiram", "haldirams", "bikanervala", "barbeque nation", "wow momo",
             "theobroma", "baskin robbins", "krispy kreme", "dunkin", "taco bell", "popeyes", "saravana bhavan",
-            "devyani international", "sapphire foods", "karachi bakery",
+            "devyani international", "sapphire foods", "karachi bakery", "smartq", "bottle lab technologies",
         ),
         Category.TRAVEL to listOf(
             "uber", "ola cabs", "olacabs", "ani technologies", "rapido", "roppen", "namma yatri", "irctc",
