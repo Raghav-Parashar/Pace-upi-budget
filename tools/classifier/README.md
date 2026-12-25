@@ -17,7 +17,10 @@ Run `train.py` again after changing the brand or keyword lists: they affect the 
 
     python3 real_payments.py            # needs only Python 3 on a Mac or Linux, no packages
 
-1. Get your Google Pay history from https://takeout.google.com: deselect all, tick Google Pay, create the
+1. Best: your bank messages, because those are what the app reads. Export them with SMS Backup & Restore on the
+   phone, or save them in a .txt file with a blank line between messages. Only messages from named senders such as
+   VM-HDFCBK are looked at, and only payments are kept.
+   Or get your Google Pay history from https://takeout.google.com: deselect all, tick Google Pay, create the
    export and download it. The script looks in Downloads, or give it the path of the zip or the folder.
 2. Up to 200 payees come up in random order. Press a key for what each was usually for. Pace's guess is hidden.
    Stop whenever you like; answers are saved after every key and it carries on from there next time.
@@ -26,7 +29,7 @@ Run `train.py` again after changing the brand or keyword lists: they affect the 
 
 Each payee counts once, because Pace remembers a payee after the first answer. Your history and answers stay in
 `data/real/`, which git ignores. Use them only for measuring: a model trained on them can no longer be scored on
-them. The export has no shop QR codes, so this tests names only.
+them. Neither source has shop QR codes, so this tests names only.
 
 `decide.py` holds the app's decision steps in Python, for this and for `train.py`. A unit test checks that Kotlin
 decides the same. After changing the brand or keyword lists, run `train.py`, or `python3 decide.py` if that test

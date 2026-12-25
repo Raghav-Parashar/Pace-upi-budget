@@ -128,6 +128,26 @@ class BudgetEngineTest {
 }
 
 class CaptureParserTest {
+    /** Real message formats, with the numbers and people changed. */
+    @Test
+    fun readsHdfcAndSliceMessages() {
+        val hdfc = "Sent Rs.240.00\nFrom HDFC Bank A/C *0000\nTo LAKSHMI TIFFINS\nOn 23/12/26\nRef 600000000001\n" +
+            "Not You?\nCall 18002586161/SMS BLOCK UPI to 7308080808"
+        assertEquals(ParsedPayment(24_000, true, "LAKSHMI TIFFINS", "600000000001"), CaptureParser.parse(hdfc))
+        assertEquals(CaptureParser.parse(hdfc), CaptureParser.parse(hdfc.replace("\n", " ")))
+        val upiId = CaptureParser.parse(hdfc.replace("LAKSHMI TIFFINS", "sbibhim.instant9000000001"))
+        assertEquals("sbibhim.instant9000000001", upiId!!.payee)
+        val slice = "Rs. 120 sent from a/c xx0000 on 22-Jul-26 to CAMPUS COFFEE AND CO (UPI Ref: 600000000002). " +
+            "Not you? Call 08048329999 - slice"
+        assertEquals(ParsedPayment(12_000, true, "CAMPUS COFFEE AND CO", "600000000002"), CaptureParser.parse(slice))
+
+        val hdfcIn = "Credit Alert!\nRs.10.00 credited to HDFC Bank A/c XX0000 on 23-12-26 from VPA *07-1@okaxis (UPI 600000000003)"
+        val sliceIn = "Rs. 3,000 received in A/c xx0000 on 25-Jul-26 from NORTH EAST SMALL FINANCE BANK via IMPS " +
+            "(Ref ID: 600000000004). Avl. Bal. Rs. 4,000.00 - slice"
+        assertEquals(1_000L to false, CaptureParser.parse(hdfcIn)!!.let { it.paise to it.isDebit })
+        assertEquals(300_000L to false, CaptureParser.parse(sliceIn)!!.let { it.paise to it.isDebit })
+    }
+
     @Test
     fun bankDebitSms() {
         val p = CaptureParser.parse(

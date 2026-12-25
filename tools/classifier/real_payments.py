@@ -1,7 +1,7 @@
-"""Scores Pace's categories on your own Google Pay history. Everything stays on this computer.
+"""Scores Pace's categories on your own bank messages or Google Pay history. Everything stays on this computer.
 
-    python3 real_payments.py                      # finds a Takeout download in Downloads
-    python3 real_payments.py "path/to/export"     # a zip, a folder, or the My Activity file
+    python3 real_payments.py                      # finds an SMS backup or Takeout in Downloads
+    python3 real_payments.py "path/to/export"     # SMS backup (.xml), messages in a .txt, or Takeout
     python3 real_payments.py --score              # only the totals, no names
 
 You press a key for what each payee was really for, without seeing Pace's guess. Answers are saved after
@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import collections
 import csv
+import datetime
+import html
 import math
 import pathlib
 import random
@@ -33,6 +35,16 @@ KEYS = {"1": "FOOD", "2": "TRAVEL", "3": "GROCERIES", "4": "SHOPPING", "5": "BIL
 # Both follow GPayImport in Category.kt.
 ENTRY = re.compile(r'(Paid|Sent|Received) ₹ ?([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?: (?:to|from) ([^\n"]+?))?(?= using |"|\n|$)')
 DATE = re.compile(r"(?P<y>\d{4})-(?P<m>\d{2})-\d{2}T|(?P<mon>[A-Z][a-z]{2})[a-z]* \d{1,2}, (?P<y2>\d{4})|\d{1,2} (?P<mon2>[A-Z][a-z]{2})[a-z]* (?P<y3>\d{4})")
+# These follow CaptureParser.kt, which reads the same messages in the app.
+AMOUNT = re.compile(r"(?i)(?<![A-Za-z])(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)")
+CREDIT = re.compile(r"(?i)\b(credited|received|paid you|sent you|refund(?:ed)?)\b")
+DEBIT = re.compile(r"(?i)\b(debited|you paid|paid|sent|spent|withdrawn|payment of)\b")
+NOT_A_PAYMENT = re.compile(r"(?i)\b(otp|one time password|requested|request from|will be debited|is due|due on)\b")
+PAYEE = re.compile(r"(?i)\b(?:to|at)\s+([A-Za-z0-9][A-Za-z0-9 .&@_'-]{1,39}?)(?=\s+(?:on|via|ref|upi|using|from|for|thru|through)\b|\s*[,;:|(]|\.(?:\s|$)|\s*$)")
+REF = re.compile(r"(?i)(?:upi\s*ref(?:erence)?(?:\s*no)?|ref(?:erence)?(?:\s*(?:no|id))?|rrn|utr)\.?[:\s-]*([0-9]{9,14})")
+BANK_WORDS = re.compile(r"(?i)\b(debited|credited|upi|a/c|acct|account|txn|transaction)\b")
+MESSAGE_DATE = re.compile(r"(?i)\bon\s+(\d{1,2})[-/](\d{1,2}|[a-z]{3})[-/](\d{2,4})\b")
+
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -69,14 +81,62 @@ def payments(raw: str) -> list[tuple[str, float, tuple[int, int]]]:
     return found
 
 
+def parse_message(text: str) -> tuple | None:
+    """CaptureParser.parse: (rupees, is_debit, payee, ref), or None when it is not a payment."""
+    amount = AMOUNT.search(text)
+    if NOT_A_PAYMENT.search(text) or not amount:
+        return None
+    rupees = float(amount[1].replace(",", ""))
+    debit, credit = DEBIT.search(text), CREDIT.search(text)
+    if rupees <= 0 or not (debit or credit):
+        return None
+    payee, ref = PAYEE.search(text), REF.search(text)
+    return (rupees, bool(debit and (not credit or debit.start() < credit.start())),
+            payee[1].strip() if payee else "", ref[1] if ref else None)
+
+
+def messages(raw: str) -> list[tuple[str, tuple[int, int] | None]]:
+    """(text, (year, month)) from an SMS Backup & Restore file, or from pasted messages with a blank line between them."""
+    if "<sms " not in raw:
+        # Pace's own capture log starts each message with a line saying what it did, which is not part of the message.
+        raw = re.sub(r"(?m)^\[[\w.]+\] \(.*\)$", "", raw.replace("\r", ""))
+        return [(text, None) for text in re.split(r"\n\s*\n", raw)]
+    found = []
+    for tag in re.findall(r"<sms\s(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", raw):
+        field = {k: html.unescape(a or b) for k, a, b in re.findall(r"([\w-]+)=(?:\"([^\"]*)\"|'([^']*)')", tag)}
+        # Banks write from a name such as VM-HDFCBK. Messages from phone numbers are personal and are not looked at.
+        if field.get("type", "1") == "1" and re.search(r"[A-Za-z]", field.get("address", "")):
+            when = datetime.datetime.fromtimestamp(int(field.get("date", "0")) / 1000)
+            found.append((field.get("body", ""), (when.year, when.month)))
+    return found
+
+
+def message_payments(raw: str) -> list[tuple[str, float, tuple[int, int]]]:
+    """The same as payments(), from bank messages. A payment reported twice counts once."""
+    found, seen = [], set()
+    for text, when in messages(raw):
+        parsed = parse_message(text) if BANK_WORDS.search(text) else None
+        if not parsed or not parsed[1] or (parsed[3] and parsed[3] in seen):
+            continue
+        seen.add(parsed[3])
+        date = MESSAGE_DATE.search(text)
+        if date and not when:
+            month = date[2].capitalize()
+            number = MONTHS.index(month) + 1 if month in MONTHS else int(month) if month.isdigit() else 1
+            when = (int(date[3][-2:]) + 2000, min(max(number, 1), 12))
+        today = datetime.date.today()
+        found.append((parsed[2], parsed[0], when or (today.year, today.month)))
+    return found
+
+
 def make_sheet(source: pathlib.Path) -> list[dict]:
-    made = [p for text in read_export(source) for p in payments(text)]
+    made = [p for text in read_export(source) for p in payments(text) or message_payments(text)]
     named = collections.defaultdict(list)
     for payee, rupees, when in made:
         if payee:
             named[payee.lower()].append((when, rupees, payee))
     if not named:
-        sys.exit(f"No Google Pay payments found in {source}.\nChoose the zip, or the My Activity file from its Google Pay folder.")
+        sys.exit(f"No payments found in {source}.\nChoose an SMS backup, a text file of bank messages, or a Google Takeout zip with My Activity in it.")
     # A fixed shuffle, so stopping part way still leaves a fair sample.
     chosen = random.Random(1).sample(sorted(named), min(PAYEES, len(named)))
     print(f"Read {len(made)} payments to {len(named)} payees. {len(made) - sum(map(len, named.values()))} had no name, so they can't be tested.")
@@ -200,9 +260,10 @@ def score(sheet: list[dict]) -> None:
 
 def find_export() -> pathlib.Path:
     downloads = pathlib.Path.home() / "Downloads"
-    found = [p for p in downloads.glob("*") if p.name.lower().startswith("takeout") and (p.is_dir() or p.suffix == ".zip")]
+    found = [p for p in downloads.glob("*") if p.name.lower().startswith("sms") and p.suffix == ".xml"]
+    found = found or [p for p in downloads.glob("*") if p.name.lower().startswith("takeout") and (p.is_dir() or p.suffix == ".zip")]
     if not found:
-        sys.exit("No Takeout download found in Downloads. Give its path:\n  python3 real_payments.py \"path/to/takeout.zip\"")
+        sys.exit("No SMS backup or Takeout found in Downloads. Give its path:\n  python3 real_payments.py \"path/to/sms.xml\"")
     return max(found, key=lambda p: p.stat().st_mtime)
 
 
